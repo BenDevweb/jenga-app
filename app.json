@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "jenga-app",
@@ -15,6 +14,9 @@
         "foregroundImage": "./src/assets/icons/icon.png",
         "backgroundColor": "#ffffff"
       }
-    }
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
   }
 }

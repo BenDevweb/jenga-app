@@ -1,5 +1,7 @@
 
 import React, { useState } from "react";
+import authService from "../../services/authService";
+
 import {
   View,
   Text,
@@ -8,8 +10,11 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  ActivityIndicator,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
+
 import {
   ArrowLeft,
   GraduationCap,
@@ -28,20 +33,96 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  
-const handleLogin = () => {
+  // =====================================================
+  // CONNEXION UTILISATEUR
+  // =====================================================
+
+  const handleLogin = async () => {
+    if (loading) return;
+
     setError("");
 
     if (!phone.trim() || !password.trim()) {
-        setError("Veuillez renseigner votre numéro et votre mot de passe.");
-        return;
+      setError(
+        "Veuillez renseigner votre numéro et votre mot de passe."
+      );
+      return;
     }
 
-    // Navigation temporaire vers le Dashboard Parent
-    navigation.replace("Parent");
-};
+    try {
+      setLoading(true);
 
+      // Appel du service d'authentification
+      const result = await authService.login(
+        phone.trim(),
+        password
+      );
+
+      // Récupération des informations utilisateur
+      const user = result?.data?.user;
+
+      if (!user || !user.role) {
+        throw new Error(
+          "Les informations utilisateur sont absentes de la réponse du serveur."
+        );
+      }
+
+      // Ne jamais afficher les tokens JWT dans les logs
+      console.log("Connexion réussie :", {
+        userId: user.id,
+        role: user.role,
+      });
+
+      // =================================================
+      // REDIRECTION SELON LE RÔLE
+      // =================================================
+
+      switch (user.role) {
+        case "parent":
+          navigation.replace("Parent", {
+            screen: "ParentTabs",
+            params: {
+              screen: "Accueil",
+              params: {
+                user: user,
+              },
+            },
+          });
+          break;
+
+        default:
+          setError(
+            `L'espace correspondant au rôle "${user.role}" n'est pas encore configuré.`
+          );
+          break;
+      }
+
+    } catch (err) {
+      console.error(
+        "Erreur de connexion :",
+        err.response?.status || err.message
+      );
+
+      const message =
+        err.response?.data?.error ||
+        err.response?.data?.detail ||
+        err.response?.data?.message ||
+        err.response?.data?.non_field_errors?.[0] ||
+        err.message ||
+        "Impossible de se connecter. Vérifiez vos identifiants.";
+
+      setError(message);
+
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // =====================================================
+  // INTERFACE UTILISATEUR
+  // =====================================================
 
   return (
     <SafeAreaView className="flex-1 bg-white">
@@ -55,18 +136,18 @@ const handleLogin = () => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* En-tête */}
+
+          {/* EN-TÊTE */}
           <View className="pt-4">
             <Pressable
               onPress={() => navigation.goBack()}
               className="h-11 w-11 items-center justify-center rounded-full bg-slate-100"
-              accessibilityLabel="Retour"
             >
               <ArrowLeft size={23} color={PRIMARY} />
             </Pressable>
           </View>
 
-          {/* Présentation */}
+          {/* PRÉSENTATION */}
           <View className="mt-12 items-center">
             <View className="h-24 w-24 items-center justify-center rounded-3xl bg-blue-50">
               <GraduationCap size={57} color={PRIMARY} />
@@ -77,13 +158,15 @@ const handleLogin = () => {
             </Text>
 
             <Text className="mt-3 text-center text-base leading-6 text-gray-500">
-              Connectez-vous à votre espace parent pour suivre la scolarité
-              de votre enfant.
+              Connectez-vous à votre espace parent pour suivre
+              la scolarité de votre enfant.
             </Text>
           </View>
 
-          {/* Formulaire */}
+          {/* FORMULAIRE */}
           <View className="mt-10">
+
+            {/* NUMÉRO DE TÉLÉPHONE */}
             <Text className="mb-2 text-sm font-bold text-[#173B70]">
               Numéro de téléphone
             </Text>
@@ -101,11 +184,13 @@ const handleLogin = () => {
                   setPhone(value);
                   setError("");
                 }}
-                autoCapitalize="none"
                 returnKeyType="next"
+                editable={!loading}
+                autoCapitalize="none"
               />
             </View>
 
+            {/* MOT DE PASSE */}
             <Text className="mb-2 mt-6 text-sm font-bold text-[#173B70]">
               Mot de passe
             </Text>
@@ -123,16 +208,15 @@ const handleLogin = () => {
                   setPassword(value);
                   setError("");
                 }}
-                autoCapitalize="none"
                 returnKeyType="done"
                 onSubmitEditing={handleLogin}
+                editable={!loading}
+                autoCapitalize="none"
               />
 
               <Pressable
                 onPress={() => setShowPassword(!showPassword)}
-                accessibilityLabel={
-                  showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"
-                }
+                disabled={loading}
               >
                 {showPassword ? (
                   <EyeOff size={20} color="#718096" />
@@ -142,43 +226,62 @@ const handleLogin = () => {
               </Pressable>
             </View>
 
-            {/* Mot de passe oublié */}
+            {/* MOT DE PASSE OUBLIÉ */}
             <Pressable
               onPress={() => navigation.navigate("ForgotPassword")}
               className="mt-4 self-end"
+              disabled={loading}
             >
               <Text className="text-sm font-semibold text-[#173B70]">
                 Mot de passe oublié ?
               </Text>
             </Pressable>
 
-            {/* Erreur */}
+            {/* MESSAGE D'ERREUR */}
             {error ? (
               <View className="mt-5 rounded-xl bg-red-50 p-3">
-                <Text className="text-sm text-red-600">{error}</Text>
+                <Text className="text-sm text-red-600">
+                  {error}
+                </Text>
               </View>
             ) : null}
 
-            {/* Bouton connexion */}
+            {/* BOUTON CONNEXION */}
             <Pressable
               onPress={handleLogin}
+              disabled={loading}
               className="mt-8 h-14 flex-row items-center justify-center rounded-2xl bg-[#173B70] active:opacity-80"
+              style={{
+                opacity: loading ? 0.7 : 1,
+              }}
             >
-              <Text className="mr-3 text-base font-bold text-white">
-                Se connecter
-              </Text>
-              <ArrowRight size={20} color="#FFFFFF" />
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Text className="mr-3 text-base font-bold text-white">
+                    Se connecter
+                  </Text>
+
+                  <ArrowRight size={20} color="#FFFFFF" />
+                </>
+              )}
             </Pressable>
+
           </View>
 
-          {/* Pied de page */}
+          {/* PIED DE PAGE */}
           <View className="mt-auto items-center pt-12">
-            <View className="mb-4 h-1 w-12 rounded-full bg-[#F4B942]" />
+            <View
+              className="mb-4 h-1 w-12 rounded-full"
+              style={{ backgroundColor: GOLD }}
+            />
 
             <Text className="text-center text-xs text-gray-400">
               JengaSchool · L'éducation, notre priorité
             </Text>
           </View>
+
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
