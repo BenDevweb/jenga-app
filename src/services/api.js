@@ -16,19 +16,42 @@ export const api = axios.create({
   },
 });
 
-// Ajouter automatiquement le token JWT aux requêtes.
+// Routes qui ne doivent pas recevoir l'ancien access token.
+const PUBLIC_ROUTES = [
+  "/auth/login/",
+];
+
 api.interceptors.request.use(
   async (config) => {
-    const accessToken = await SecureStore.getItemAsync("access_token");
+    config.headers = config.headers || {};
 
-    if (accessToken) {
-      config.headers.Authorization = `Bearer ${accessToken}`;
+    const requestUrl = config.url || "";
+
+    const isPublicRoute = PUBLIC_ROUTES.some((route) =>
+      requestUrl.includes(route)
+    );
+
+    // Ne jamais envoyer un ancien JWT pendant la connexion.
+    if (isPublicRoute) {
+      delete config.headers.Authorization;
+    } else {
+      const accessToken = await SecureStore.getItemAsync("access_token");
+
+      if (accessToken) {
+        config.headers.Authorization = `Bearer ${accessToken}`;
+      }
     }
 
-    // Laisser Axios gérer le Content-Type des fichiers.
-    if (config.data instanceof FormData) {
+    // Gestion des fichiers et des données JSON.
+    if (
+      typeof FormData !== "undefined" &&
+      config.data instanceof FormData
+    ) {
       delete config.headers["Content-Type"];
-    } else if (config.data && typeof config.data === "object") {
+    } else if (
+      config.data &&
+      typeof config.data === "object"
+    ) {
       config.headers["Content-Type"] = "application/json";
     }
 
@@ -37,7 +60,7 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Centraliser les erreurs HTTP.
+// Centralisation des erreurs HTTP.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
