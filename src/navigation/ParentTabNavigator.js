@@ -2,13 +2,10 @@
 import React from "react";
 import { View, Text } from "react-native";
 
-import {
-  createBottomTabNavigator,
-} from "@react-navigation/bottom-tabs";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
-import {
-  createNativeStackNavigator,
-} from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   Home,
@@ -23,16 +20,15 @@ import {
 // SCREENS - PARENT
 // ======================================================
 
-// Dashboard et navigation principale
 import ParentDashboardScreen from "../screens/parent/ParentDashboardScreen";
 import MyChildrenScreen from "../screens/parent/MyChildrenScreen";
 import PresencesScreen from "../screens/parent/PresencesScreen";
 import AnnouncementsScreen from "../screens/parent/AnnouncementsScreen";
 import AnnouncementDetailsScreen from "../screens/parent/AnnouncementDetailsScreen";
 import ProfileScreen from "../screens/parent/ProfileScreen";
+import NotificationsScreen from "../shared/NotificationsScreen";
 import MessageTabNavigator from "./MessageTabNavigator";
 
-// Détails et gestion du profil
 import StudentDetailsScreen from "../screens/parent/StudentDetailsScreen";
 import EditProfileScreen from "../screens/parent/EditProfileScreen";
 import SchoolDetailsScreen from "../screens/parent/SchoolDetailsScreen";
@@ -48,7 +44,7 @@ const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 // ======================================================
-// PLACEHOLDER - FUTURES FONCTIONNALITÉS
+// PLACEHOLDER
 // ======================================================
 
 function PlaceholderScreen({ title }) {
@@ -70,6 +66,11 @@ function PlaceholderScreen({ title }) {
 // ======================================================
 
 function ParentTabs() {
+  const insets = useSafeAreaInsets();
+
+  const bottomInset = Math.max(insets.bottom, 0);
+  const baseTabHeight = 62;
+
   return (
     <Tab.Navigator
       initialRouteName="Accueil"
@@ -80,11 +81,13 @@ function ParentTabs() {
         tabBarInactiveTintColor: "#94A3B8",
 
         tabBarStyle: {
-          height: 65,
-          paddingBottom: 8,
-          paddingTop: 8,
+          height: baseTabHeight + bottomInset,
+          paddingBottom: bottomInset + 4,
+          paddingTop: 6,
+
           borderTopWidth: 1,
           borderTopColor: "#E5EAF1",
+
           backgroundColor: "#FFFFFF",
           elevation: 8,
         },
@@ -92,105 +95,79 @@ function ParentTabs() {
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: "600",
+          marginBottom: 2,
+        },
+
+        tabBarIconStyle: {
+          marginTop: 2,
         },
       }}
     >
-
-      {/* ==================================================
-          1. ACCUEIL
-      ================================================== */}
-
       <Tab.Screen
         name="Accueil"
         component={ParentDashboardScreen}
         options={{
           tabBarLabel: "Accueil",
-
           tabBarIcon: ({ color, size }) => (
             <Home color={color} size={size} />
           ),
         }}
       />
 
-      {/* ==================================================
-          2. MES ENFANTS
-      ================================================== */}
-
       <Tab.Screen
         name="Enfants"
         component={MyChildrenScreen}
         options={{
           tabBarLabel: "Enfants",
-
           tabBarIcon: ({ color, size }) => (
             <Users color={color} size={size} />
           ),
         }}
       />
 
-      {/* ==================================================
-          3. PRÉSENCES
-      ================================================== */}
-
       <Tab.Screen
         name="Presences"
         component={PresencesScreen}
         options={{
           tabBarLabel: "Présences",
-
           tabBarIcon: ({ color, size }) => (
             <ClipboardCheck color={color} size={size} />
           ),
         }}
       />
 
-      {/* ==================================================
-          4. MESSAGERIE
-      ================================================== */}
-
-    <Tab.Screen
-      name="Messages"
-      component={MessageTabNavigator}
-      options={{
-        tabBarLabel: "Messages",
-        tabBarIcon: ({ color, size }) => (
-          <MessageCircle color={color} size={size} />
-        ),
-      }}
-    />
-
-      {/* ==================================================
-          5. ANNONCES SCOLAIRES
-      ================================================== */}
+      <Tab.Screen
+        name="Messages"
+        component={MessageTabNavigator}
+        options={{
+          tabBarLabel: "Messages",
+          tabBarIcon: ({ color, size }) => (
+            <MessageCircle color={color} size={size} />
+          ),
+        }}
+      />
 
       <Tab.Screen
         name="Annonces"
         component={AnnouncementsScreen}
         options={{
           tabBarLabel: "Annonces",
-
           tabBarIcon: ({ color, size }) => (
             <Megaphone color={color} size={size} />
           ),
         }}
       />
 
-      {/* ==================================================
-          6. PROFIL PARENT
-      ================================================== */}
-
       <Tab.Screen
         name="Profil"
         component={ProfileScreen}
         options={{
           tabBarLabel: "Profil",
-
           tabBarIcon: ({ color, size }) => (
             <UserRound color={color} size={size} />
           ),
         }}
       />
-
     </Tab.Navigator>
   );
 }
@@ -207,43 +184,25 @@ export default function ParentTabNavigator() {
         animation: "slide_from_right",
       }}
     >
-
-      {/* ==================================================
-          NAVIGATION PRINCIPALE
-      ================================================== */}
-
       <Stack.Screen
         name="ParentTabs"
         component={ParentTabs}
       />
 
-      {/* ==================================================
-          DÉTAILS D'UN ÉLÈVE
-      ================================================== */}
+      <Stack.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+      />
 
       <Stack.Screen
         name="StudentDetails"
         component={StudentDetailsScreen}
-        options={{
-          headerShown: false,
-        }}
       />
-
-      {/* ==================================================
-          DÉTAIL D'UNE ANNONCE
-      ================================================== */}
 
       <Stack.Screen
         name="AnnouncementDetails"
         component={AnnouncementDetailsScreen}
-        options={{
-          headerShown: false,
-        }}
       />
-
-      {/* ==================================================
-          GESTION DU PROFIL
-      ================================================== */}
 
       <Stack.Screen
         name="EditProfile"
@@ -269,7 +228,6 @@ export default function ParentTabNavigator() {
         name="Privacy"
         component={PrivacyScreen}
       />
-
     </Stack.Navigator>
   );
 }
