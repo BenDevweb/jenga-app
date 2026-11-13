@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "jenga-app",
@@ -6,18 +7,37 @@
     "orientation": "portrait",
     "icon": "./src/assets/icons/icon.png",
     "userInterfaceStyle": "light",
+
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gemies.jengaapp"
     },
+
     "android": {
+      "package": "com.gemies.jengaapp",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./src/assets/icons/icon.png",
         "backgroundColor": "#ffffff"
       }
     },
+
     "plugins": [
       "expo-secure-store",
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
+    ],
+
+    "extra": {
+      "eas": {
+        "projectId": "fe812615-de7f-42eb-a023-dfe0283cd8a6"
+      }
+    }
   }
 }

@@ -1,0 +1,30 @@
+
+{
+  "project_info": {
+    "project_number": "360240230202",
+    "project_id": "jengaschoolapp",
+    "storage_bucket": "jengaschoolapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:360240230202:android:0c6f5a0b358df71e0baa03",
+        "android_client_info": {
+          "package_name": "com.gemies.jengaapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCCBDLk3OO2FkvKnzQ57VMwfCxMnS2sjQw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

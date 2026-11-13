@@ -30,6 +30,7 @@ import PresencesScreen from "../screens/parent/PresencesScreen";
 import AnnouncementsScreen from "../screens/parent/AnnouncementsScreen";
 import AnnouncementDetailsScreen from "../screens/parent/AnnouncementDetailsScreen";
 import ProfileScreen from "../screens/parent/ProfileScreen";
+import MessageTabNavigator from "./MessageTabNavigator";
 
 // Détails et gestion du profil
 import StudentDetailsScreen from "../screens/parent/StudentDetailsScreen";
@@ -147,20 +148,16 @@ function ParentTabs() {
           4. MESSAGERIE
       ================================================== */}
 
-      <Tab.Screen
-        name="Messages"
-        options={{
-          tabBarLabel: "Messages",
-
-          tabBarIcon: ({ color, size }) => (
-            <MessageCircle color={color} size={size} />
-          ),
-        }}
-      >
-        {() => (
-          <PlaceholderScreen title="Messagerie" />
-        )}
-      </Tab.Screen>
+    <Tab.Screen
+      name="Messages"
+      component={MessageTabNavigator}
+      options={{
+        tabBarLabel: "Messages",
+        tabBarIcon: ({ color, size }) => (
+          <MessageCircle color={color} size={size} />
+        ),
+      }}
+    />
 
       {/* ==================================================
           5. ANNONCES SCOLAIRES
