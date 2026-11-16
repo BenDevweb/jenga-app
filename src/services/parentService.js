@@ -15,7 +15,6 @@ const parentService = {
 
   /**
    * Historique des présences et absences d'un élève.
-   * student_id permet de filtrer l'historique côté backend.
    */
   async getAttendanceHistory(studentId, params = {}) {
     if (!studentId) {
@@ -41,15 +40,23 @@ const parentService = {
       throw new Error("L'identifiant de la présence est obligatoire.");
     }
 
-    if (!data?.reason?.trim()) {
-      throw new Error("Le motif de justification est obligatoire.");
+    const reason = data?.reason?.trim();
+
+    if (!reason || reason.length < 5) {
+      throw new Error(
+        "Le motif doit contenir au moins 5 caractères."
+      );
     }
 
     const formData = new FormData();
 
-    formData.append("reason", data.reason.trim());
+    formData.append("reason", reason);
 
     if (data.document) {
+      if (!data.document.uri) {
+        throw new Error("Le fichier sélectionné est invalide.");
+      }
+
       formData.append("document", {
         uri: data.document.uri,
         name: data.document.name || "justification.pdf",
@@ -63,7 +70,7 @@ const parentService = {
       {
         headers: {
           Accept: "application/json",
-        }
+        },
       }
     );
 
