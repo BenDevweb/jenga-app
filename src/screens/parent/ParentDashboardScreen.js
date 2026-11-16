@@ -13,6 +13,8 @@ import {
 
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useFocusEffect } from "@react-navigation/native";
+
 import {
   Bell,
   ChevronRight,
@@ -27,6 +29,7 @@ import {
 } from "lucide-react-native";
 
 import parentService from "../../services/parentService";
+import notificationService from "../../services/notificationService";
 
 // ======================================================
 // THEME
@@ -159,6 +162,9 @@ export default function ParentDashboardScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
+  // Compteur des notifications non lues.
+  const [unreadCount, setUnreadCount] = useState(0);
+
   const user = route?.params?.user;
 
   // ====================================================
@@ -173,6 +179,10 @@ export default function ParentDashboardScreen({
     navigation.navigate("Messages");
   };
 
+  const openNotifications = () => {
+    navigation.navigate("Notifications");
+  };
+
   const openChildren = () => {
     navigation.navigate("Enfants");
   };
@@ -182,6 +192,37 @@ export default function ParentDashboardScreen({
       child: selectedChild,
     });
   };
+
+  // ====================================================
+  // FETCH NOTIFICATION COUNT
+  // ====================================================
+
+  const loadUnreadCount = useCallback(async () => {
+    try {
+      const response =
+        await notificationService.getUnreadCount();
+
+      setUnreadCount(
+        Math.max(
+          0,
+          Number(response?.unread_count ?? 0)
+        )
+      );
+    } catch (err) {
+      console.log(
+        "Erreur compteur notifications Dashboard :",
+        err.response?.data || err.message
+      );
+    }
+  }, []);
+
+  // Actualiser le compteur chaque fois que le Dashboard
+  // retrouve le focus.
+  useFocusEffect(
+    useCallback(() => {
+      loadUnreadCount();
+    }, [loadUnreadCount])
+  );
 
   // ====================================================
   // FETCH DASHBOARD
@@ -247,7 +288,15 @@ export default function ParentDashboardScreen({
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadDashboard();
+
+    try {
+      await Promise.all([
+        loadDashboard(),
+        loadUnreadCount(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   // ====================================================
@@ -355,9 +404,7 @@ export default function ParentDashboardScreen({
         }
       >
 
-        {/* ==============================================
-            HEADER
-        ============================================== */}
+        {/* HEADER */}
 
         <View className="mx-6 mb-7 mt-4 flex-row items-center justify-between">
 
@@ -375,22 +422,32 @@ export default function ParentDashboardScreen({
             </Text>
           </View>
 
-          {/* NOTIFICATIONS / MESSAGES */}
+          {/* NOTIFICATIONS */}
 
           <Pressable
             className="relative h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm"
-            onPress={openMessages}
+            onPress={openNotifications}
+            accessibilityRole="button"
+            accessibilityLabel={
+              unreadCount > 0
+                ? `Ouvrir les notifications, ${unreadCount} non lues`
+                : "Ouvrir les notifications"
+            }
           >
             <Bell size={23} color={PRIMARY} />
 
-            <View className="absolute right-3 top-3 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-500" />
+            {unreadCount > 0 && (
+              <View className="absolute -right-1 -top-1 min-w-[21px] h-[21px] items-center justify-center rounded-full border-2 border-white bg-red-500 px-1">
+                <Text className="text-[10px] font-extrabold text-white">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </Text>
+              </View>
+            )}
           </Pressable>
 
         </View>
 
-        {/* ==============================================
-            CHILDREN CAROUSEL
-        ============================================== */}
+        {/* CHILDREN CAROUSEL */}
 
         <View className="mb-7">
 
@@ -489,9 +546,7 @@ export default function ParentDashboardScreen({
 
         </View>
 
-        {/* ==============================================
-            CHILD SUMMARY
-        ============================================== */}
+        {/* CHILD SUMMARY */}
 
         {selectedChild ? (
           <View className="mx-6 mb-7 rounded-3xl bg-[#173B70] p-5">
@@ -532,9 +587,7 @@ export default function ParentDashboardScreen({
           </View>
         ) : null}
 
-        {/* ==============================================
-            SCHOOL FOLLOW-UP
-        ============================================== */}
+        {/* SCHOOL FOLLOW-UP */}
 
         <View className="px-6">
 
@@ -605,9 +658,7 @@ export default function ParentDashboardScreen({
           </View>
         </View>
 
-        {/* ==============================================
-            QUICK ACCESS
-        ============================================== */}
+        {/* QUICK ACCESS */}
 
         <View className="mt-7 px-6">
 
@@ -672,9 +723,7 @@ export default function ParentDashboardScreen({
           </View>
         </View>
 
-        {/* ==============================================
-            SCHOOL ANNOUNCEMENTS
-        ============================================== */}
+        {/* SCHOOL ANNOUNCEMENTS */}
 
         <View className="mt-7 px-6">
 
@@ -684,8 +733,6 @@ export default function ParentDashboardScreen({
             onPress={openAnnouncements}
           />
 
-          {/* CARTE ENTIÈREMENT CLIQUABLE */}
-
           <Pressable
             onPress={openAnnouncements}
             android_ripple={{ color: "#E8EEF7" }}
@@ -694,16 +741,12 @@ export default function ParentDashboardScreen({
 
             <View className="flex-row items-center">
 
-              {/* ANNOUNCEMENT ICON */}
-
               <View className="mr-3 h-12 w-12 items-center justify-center rounded-xl bg-blue-50">
                 <Megaphone
                   size={23}
                   color={PRIMARY}
                 />
               </View>
-
-              {/* ANNOUNCEMENT DESCRIPTION */}
 
               <View className="flex-1">
 
@@ -722,8 +765,6 @@ export default function ParentDashboardScreen({
 
               </View>
 
-              {/* NAVIGATION ARROW */}
-
               <ChevronRight
                 size={21}
                 color="#94A3B8"
@@ -734,9 +775,7 @@ export default function ParentDashboardScreen({
           </Pressable>
         </View>
 
-        {/* ==============================================
-            FOOTER
-        ============================================== */}
+        {/* FOOTER */}
 
         <View className="mt-7 items-center">
 

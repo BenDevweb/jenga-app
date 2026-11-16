@@ -1,6 +1,8 @@
 
 import api from "./api";
 import * as SecureStore from "expo-secure-store";
+import websocketService from "./websocketService";
+import expoPushService from "./expoPushService";
 
 const ACCESS_TOKEN_KEY = "access_token";
 const REFRESH_TOKEN_KEY = "refresh_token";
@@ -23,8 +25,25 @@ const authService = {
       );
     }
 
+    // Enregistrer les jetons JWT.
     await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, access);
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refresh);
+
+    // Enregistrer l'appareil pour les notifications Push.
+    // Une erreur Push ne doit pas bloquer la connexion.
+    try {
+      const pushResult = await expoPushService.registerDevice();
+
+      console.log(
+        "Enregistrement Expo Push réussi :",
+        pushResult.device.id
+      );
+    } catch (error) {
+      console.warn(
+        "Connexion réussie, mais enregistrement Expo Push impossible :",
+        error.response?.data || error.message
+      );
+    }
 
     return {
       success: true,
@@ -42,27 +61,51 @@ const authService = {
     );
 
     let serverRevoked = false;
+    let pushDeactivated = false;
 
     try {
-      if (refreshToken) {
-        await api.post("/auth/logout/", {
-          refresh: refreshToken,
-        });
+      // 1. Désactiver l'appareil avant de révoquer la session JWT.
+      try {
+        const pushResult =
+          await expoPushService.deactivateDevice();
 
-        serverRevoked = true;
+        pushDeactivated = pushResult.success;
+
+        console.log("Désactivation Expo Push :", pushResult.message);
+      } catch (error) {
+        console.warn(
+          "Impossible de désactiver le token Expo :",
+          error.response?.data || error.message
+        );
       }
-    } catch (error) {
-      console.warn(
-        "La révocation serveur a échoué. Suppression de la session locale.",
-        error.response?.data || error.message
-      );
+
+      // 2. Révoquer la session côté Django.
+      if (refreshToken) {
+        try {
+          await api.post("/auth/logout/", {
+            refresh: refreshToken,
+          });
+
+          serverRevoked = true;
+        } catch (error) {
+          console.warn(
+            "La révocation serveur a échoué :",
+            error.response?.data || error.message
+          );
+        }
+      }
     } finally {
+      // 3. Fermer le WebSocket.
+      websocketService.disconnect();
+
+      // 4. Supprimer la session locale.
       await this.clearTokens();
     }
 
     return {
       success: true,
       serverRevoked,
+      pushDeactivated,
       message: "Session locale supprimée.",
     };
   },

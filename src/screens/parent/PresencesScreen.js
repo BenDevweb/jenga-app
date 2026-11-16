@@ -1,5 +1,8 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useState,
+} from "react";
 
 import {
   View,
@@ -10,6 +13,10 @@ import {
   RefreshControl,
 } from "react-native";
 
+import {
+  useFocusEffect,
+} from "@react-navigation/native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -19,9 +26,7 @@ import {
   ShieldCheck,
   AlertCircle,
   Clock,
-  RefreshCw,
   UserRound,
-  ChevronRight,
   FileText,
 } from "lucide-react-native";
 
@@ -32,6 +37,10 @@ const GREEN = "#16A36A";
 const ORANGE = "#D97706";
 const RED = "#DC2626";
 const PURPLE = "#7C3AED";
+
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
 
 const getStudentName = (child) =>
   child?.full_name ||
@@ -120,7 +129,14 @@ const getStatusInfo = (item) => {
 // STATISTIC CARD
 // --------------------------------------------------
 
-function StatCard({ title, value, subtitle, icon: Icon, color, background }) {
+function StatCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  color,
+  background,
+}) {
   return (
     <View className="flex-1 rounded-2xl border border-slate-100 bg-white p-4">
       <View
@@ -151,9 +167,21 @@ function StatCard({ title, value, subtitle, icon: Icon, color, background }) {
 // ATTENDANCE HISTORY ITEM
 // --------------------------------------------------
 
-function AttendanceItem({ item }) {
+function AttendanceItem({ item, onJustify }) {
   const status = getStatusInfo(item);
   const StatusIcon = status.icon;
+
+  // Une nouvelle justification est possible si :
+  // - l'élève est absent ;
+  // - aucune justification n'est encore soumise ;
+  // - ou la précédente justification a été rejetée.
+
+  const justificationStatus =
+    item.justification_status || "none";
+
+  const canJustify =
+    item.status === "absent" &&
+    ["none", "rejected"].includes(justificationStatus);
 
   return (
     <View className="mb-3 rounded-2xl border border-slate-100 bg-white p-4">
@@ -189,6 +217,7 @@ function AttendanceItem({ item }) {
         </View>
       </View>
 
+      {/* Motif déjà communiqué */}
       {item.justification_reason ? (
         <View className="mt-3 rounded-xl bg-slate-50 p-3">
           <Text className="text-xs font-bold text-slate-600">
@@ -201,6 +230,7 @@ function AttendanceItem({ item }) {
         </View>
       ) : null}
 
+      {/* Commentaire de l'établissement */}
       {item.review_comment ? (
         <View className="mt-2 rounded-xl bg-blue-50 p-3">
           <Text className="text-xs font-bold text-[#173B70]">
@@ -212,6 +242,46 @@ function AttendanceItem({ item }) {
           </Text>
         </View>
       ) : null}
+
+      {/* Bouton de justification */}
+      {canJustify && (
+        <Pressable
+          onPress={() => onJustify(item)}
+          className="mt-4 flex-row items-center justify-center rounded-xl bg-[#173B70] px-4 py-3 active:opacity-80"
+        >
+          <FileText size={17} color="#FFFFFF" />
+
+          <Text className="ml-2 text-center text-sm font-bold text-white">
+            {justificationStatus === "rejected"
+              ? "Soumettre une nouvelle justification"
+              : "Justifier cette absence"}
+          </Text>
+        </Pressable>
+      )}
+
+      {/* Message lorsque la demande est en attente */}
+      {justificationStatus === "pending" &&
+        item.status === "absent" && (
+          <View className="mt-3 flex-row items-center rounded-xl bg-amber-50 p-3">
+            <Clock size={16} color={ORANGE} />
+
+            <Text className="ml-2 flex-1 text-xs font-medium text-amber-700">
+              Votre demande de justification est en cours d'examen.
+            </Text>
+          </View>
+        )}
+
+      {/* Message lorsque la demande est approuvée */}
+      {justificationStatus === "approved" &&
+        item.status === "absent" && (
+          <View className="mt-3 flex-row items-center rounded-xl bg-green-50 p-3">
+            <ShieldCheck size={16} color={GREEN} />
+
+            <Text className="ml-2 flex-1 text-xs font-medium text-green-700">
+              Cette absence a été justifiée par l'établissement.
+            </Text>
+          </View>
+        )}
     </View>
   );
 }
@@ -222,6 +292,7 @@ function AttendanceItem({ item }) {
 
 export default function PresencesScreen({ navigation, route }) {
   const [children, setChildren] = useState([]);
+
   const [selectedChild, setSelectedChild] = useState(
     route?.params?.child || null
   );
@@ -230,11 +301,20 @@ export default function PresencesScreen({ navigation, route }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
+  // ------------------------------------------------
+  // LOAD DASHBOARD
+  // ------------------------------------------------
+
   const loadData = useCallback(async () => {
     try {
       setError("");
 
       const response = await parentService.getDashboard();
+
+      console.log(
+        "========== PARENT DASHBOARD ==========",
+        JSON.stringify(response, null, 2)
+      );
 
       const receivedChildren = Array.isArray(response.children)
         ? response.children
@@ -247,7 +327,8 @@ export default function PresencesScreen({ navigation, route }) {
 
         const requestedMatch = requestedChild
           ? receivedChildren.find(
-              (child) => String(child.id) === String(requestedChild.id)
+              (child) =>
+                String(child.id) === String(requestedChild.id)
             )
           : null;
 
@@ -255,7 +336,8 @@ export default function PresencesScreen({ navigation, route }) {
 
         const previousMatch = previous
           ? receivedChildren.find(
-              (child) => String(child.id) === String(previous.id)
+              (child) =>
+                String(child.id) === String(previous.id)
             )
           : null;
 
@@ -280,30 +362,87 @@ export default function PresencesScreen({ navigation, route }) {
     }
   }, [route?.params?.child?.id]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // ------------------------------------------------
+  // REFRESH WHEN SCREEN GETS FOCUS
+  // ------------------------------------------------
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  // ------------------------------------------------
+  // MANUAL REFRESH
+  // ------------------------------------------------
 
   const handleRefresh = async () => {
     setRefreshing(true);
     await loadData();
   };
 
+  // ------------------------------------------------
+  // OPEN JUSTIFICATION SCREEN
+  // ------------------------------------------------
+
+  const handleJustify = (attendance) => {
+    if (!selectedChild || !attendance?.id) {
+      return;
+    }
+
+    navigation.navigate("AttendanceJustification", {
+      attendance,
+      child: selectedChild,
+    });
+  };
+
+  // ------------------------------------------------
+  // STATISTICS
+  // ------------------------------------------------
+
   const summary = getAttendanceSummary(selectedChild);
 
-  const present = Number(summary.present ?? 0);
-  const absent = Number(summary.absent ?? 0);
+  const present = Number(
+    summary.total_present ?? summary.present ?? 0
+  );
 
-  const justified = Number(summary.justified_absences ?? 0);
-  const pending = Number(summary.pending_justifications ?? 0);
-  const rejected = Number(summary.rejected_justifications ?? 0);
-  const unjustified = Number(summary.unjustified_absences ?? 0);
+  const absent = Number(
+    summary.total_absences ?? summary.absent ?? 0
+  );
 
-  const attendanceRate = Number(summary.attendance_rate ?? 0);
-  const totalDays = Number(summary.total_days ?? 0);
+  const justified = Number(
+    summary.justified_absences ?? 0
+  );
 
-  const history = Array.isArray(selectedChild?.latest_attendances)
-    ? selectedChild.latest_attendances
+  const pending = Number(
+    summary.pending_absences ??
+    summary.pending_justifications ??
+    0
+  );
+
+  const rejected = Number(
+    summary.rejected_absences ??
+    summary.rejected_justifications ??
+    0
+  );
+
+  const unjustified = Number(
+    summary.unjustified_absences ?? 0
+  );
+
+  const totalDays = Number(
+    summary.total_days ?? present + absent
+  );
+
+  const attendanceRate = Number(
+    summary.attendance_rate ??
+    (totalDays > 0 ? (present / totalDays) * 100 : 0)
+  );
+
+  const history = Array.isArray(
+    selectedChild?.recent_attendances
+  )
+    ? selectedChild.recent_attendances
     : [];
 
   // ------------------------------------------------
@@ -343,7 +482,9 @@ export default function PresencesScreen({ navigation, route }) {
           onPress={loadData}
           className="mt-5 rounded-xl bg-[#173B70] px-6 py-3"
         >
-          <Text className="font-bold text-white">Réessayer</Text>
+          <Text className="font-bold text-white">
+            Réessayer
+          </Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -454,7 +595,7 @@ export default function PresencesScreen({ navigation, route }) {
               <View className="mt-5 flex-row items-center">
                 <View className="flex-1">
                   <Text className="text-4xl font-extrabold text-[#F4B942]">
-                    {attendanceRate}%
+                    {attendanceRate.toFixed(1)}%
                   </Text>
 
                   <Text className="mt-1 text-xs text-blue-100">
@@ -562,6 +703,7 @@ export default function PresencesScreen({ navigation, route }) {
                   <AttendanceItem
                     key={item.id || `${item.date}-${index}`}
                     item={item}
+                    onJustify={handleJustify}
                   />
                 ))
               ) : (

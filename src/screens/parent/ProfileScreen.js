@@ -522,9 +522,7 @@ export default function ProfileScreen({ navigation }) {
               icon={FileText}
               title="Mes enfants inscrits"
               subtitle="Consulter les élèves associés à mon compte"
-              onPress={() =>
-                navigation.navigate("MyChildren")
-              }
+                
             />
 
           </Section>

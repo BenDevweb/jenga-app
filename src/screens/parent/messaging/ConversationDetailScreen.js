@@ -22,7 +22,6 @@ import {
 
 import {
   ArrowLeft,
-  Check,
   CheckCheck,
   Clock,
   MessageCircle,
@@ -33,6 +32,7 @@ import { useFocusEffect } from "@react-navigation/native";
 
 import messageService from "../../../services/messageService";
 import conversationService from "../../../services/conversationService";
+import notificationService from "../../../services/notificationService";
 
 const COLORS = {
   primary: "#173B70",
@@ -118,7 +118,7 @@ const getSenderName = (message) => {
  * La conversation est privée entre un parent et un responsable.
  * Le rôle du sender permet de distinguer les deux côtés.
  *
- * Le backend doit donc exposer sender_details.role
+ * Le backend doit exposer sender_details.role
  * dans MessageSerializer.
  */
 const isMyMessage = (message, conversation) => {
@@ -137,8 +137,6 @@ const isMyMessage = (message, conversation) => {
     return false;
   }
 
-  // Fallback si le backend expose l'identifiant du parent
-  // et celui de son compte utilisateur.
   const senderId =
     typeof message.sender === "object"
       ? message.sender?.id
@@ -192,6 +190,7 @@ export default function ConversationDetailScreen({
   const {
     conversationId,
     conversation: initialConversation,
+    notificationId,
   } = route.params || {};
 
   const [conversation, setConversation] = useState(
@@ -208,9 +207,53 @@ export default function ConversationDetailScreen({
 
   const flatListRef = useRef(null);
 
+  // Empêche de marquer plusieurs fois la même notification
+  // pendant que cet écran reste monté.
+  const readNotificationIdRef = useRef(null);
+
   const isClosed =
     conversation?.status === "resolved" ||
     conversation?.status === "closed";
+
+  // ============================================================
+  // MARQUER LA NOTIFICATION PUSH COMME LUE
+  // ============================================================
+
+  const markNotificationAsRead = useCallback(async () => {
+    if (!notificationId) return;
+
+    const currentNotificationId = String(notificationId);
+
+    if (
+      readNotificationIdRef.current === currentNotificationId
+    ) {
+      return;
+    }
+
+    try {
+      await notificationService.markAsRead(
+        currentNotificationId
+      );
+
+      // On mémorise uniquement après confirmation du serveur.
+      readNotificationIdRef.current =
+        currentNotificationId;
+
+      console.log(
+        "Notification de messagerie marquée comme lue :",
+        currentNotificationId
+      );
+    } catch (error) {
+      console.error(
+        "Erreur lors du marquage de la notification comme lue :",
+        error?.response?.data || error
+      );
+    }
+  }, [notificationId]);
+
+  // ============================================================
+  // CHARGER LES MESSAGES
+  // ============================================================
 
   const loadMessages = useCallback(
     async (showLoader = true) => {
@@ -224,7 +267,11 @@ export default function ConversationDetailScreen({
         const result =
           await messageService.getMessages(conversationId);
 
-        setMessages(result);
+        setMessages(
+          Array.isArray(result)
+            ? result
+            : result?.results || []
+        );
       } catch (error) {
         console.error(
           "Erreur chargement messages :",
@@ -242,6 +289,10 @@ export default function ConversationDetailScreen({
     },
     [conversationId]
   );
+
+  // ============================================================
+  // CHARGER LA CONVERSATION
+  // ============================================================
 
   const loadConversation = useCallback(async () => {
     if (initialConversation) {
@@ -264,22 +315,39 @@ export default function ConversationDetailScreen({
     } catch (error) {
       console.error(
         "Erreur chargement conversation :",
-        error
+        error?.response?.data || error
       );
     }
   }, [conversationId, initialConversation]);
+
+  // ============================================================
+  // INITIALISATION À CHAQUE OUVERTURE DE L'ÉCRAN
+  // ============================================================
 
   useFocusEffect(
     useCallback(() => {
       loadConversation();
       loadMessages(true);
-    }, [loadConversation, loadMessages])
+      markNotificationAsRead();
+    }, [
+      loadConversation,
+      loadMessages,
+      markNotificationAsRead,
+    ])
   );
+
+  // ============================================================
+  // ACTUALISATION MANUELLE
+  // ============================================================
 
   const handleRefresh = () => {
     setRefreshing(true);
     loadMessages(false);
   };
+
+  // ============================================================
+  // DÉFILEMENT AUTOMATIQUE
+  // ============================================================
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -292,6 +360,10 @@ export default function ConversationDetailScreen({
       return () => clearTimeout(timeout);
     }
   }, [messages.length]);
+
+  // ============================================================
+  // ENVOYER UN MESSAGE
+  // ============================================================
 
   const handleSendMessage = async () => {
     const content = messageText.trim();
@@ -329,7 +401,8 @@ export default function ConversationDetailScreen({
       if (newMessage?.id) {
         setMessages((previous) => {
           const alreadyExists = previous.some(
-            (item) => item.id === newMessage.id
+            (item) =>
+              String(item.id) === String(newMessage.id)
           );
 
           return alreadyExists
@@ -354,6 +427,10 @@ export default function ConversationDetailScreen({
       setSending(false);
     }
   };
+
+  // ============================================================
+  // AFFICHAGE D'UN MESSAGE
+  // ============================================================
 
   const renderMessage = ({ item }) => {
     const mine = isMyMessage(item, conversation);
@@ -416,6 +493,10 @@ export default function ConversationDetailScreen({
     );
   };
 
+  // ============================================================
+  // ÉTAT VIDE
+  // ============================================================
+
   const renderEmptyMessages = () => (
     <View className="flex-1 justify-center items-center px-8 py-16">
       <View className="w-16 h-16 rounded-full bg-blue-50 items-center justify-center mb-4">
@@ -435,6 +516,10 @@ export default function ConversationDetailScreen({
       </Text>
     </View>
   );
+
+  // ============================================================
+  // INTERFACE
+  // ============================================================
 
   return (
     <View className="flex-1 bg-[#F5F7FB]">

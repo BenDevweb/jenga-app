@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useEffect,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react-native";
 
 import notificationService from "../services/notificationService";
+import websocketService from "../services/websocketService";
 
 // =====================================================
 // CONSTANTES
@@ -45,6 +47,9 @@ export default function NotificationsScreen({ navigation }) {
   const [markingAll, setMarkingAll] = useState(false);
 
   const [error, setError] = useState("");
+
+  // Évite plusieurs appels simultanés pour le même clic.
+  const [processingIds, setProcessingIds] = useState([]);
 
   // =====================================================
   // NORMALISATION DE LA RÉPONSE DJANGO
@@ -72,10 +77,14 @@ export default function NotificationsScreen({ navigation }) {
 
   const loadUnreadCount = useCallback(async () => {
     try {
-      const response = await notificationService.getUnreadCount();
+      const response =
+        await notificationService.getUnreadCount();
 
       setUnreadCount(
-        Number(response?.unread_count ?? 0)
+        Math.max(
+          0,
+          Number(response?.unread_count ?? 0)
+        )
       );
     } catch (err) {
       console.log(
@@ -101,6 +110,7 @@ export default function NotificationsScreen({ navigation }) {
       setNotifications(data);
 
       await loadUnreadCount();
+
     } catch (err) {
       console.log(
         "Erreur chargement notifications :",
@@ -114,31 +124,100 @@ export default function NotificationsScreen({ navigation }) {
   }, [loadUnreadCount]);
 
   // =====================================================
-  // INITIALISATION
+  // INITIALISATION REST
   // =====================================================
 
   useEffect(() => {
+    let mounted = true;
+
     const initialize = async () => {
       setLoading(true);
 
       await loadNotifications();
 
-      setLoading(false);
+      if (mounted) {
+        setLoading(false);
+      }
     };
 
     initialize();
+
+    return () => {
+      mounted = false;
+    };
   }, [loadNotifications]);
 
   // =====================================================
-  // ACTUALISATION
+  // CONNEXION WEBSOCKET
+  // =====================================================
+
+  useEffect(() => {
+    let mounted = true;
+
+    const connectWebSocket = async () => {
+      try {
+        await websocketService.connect({
+          onOpen: () => {
+            console.log(
+              "NotificationsScreen : WebSocket connecté."
+            );
+          },
+
+          onNotification: async (data) => {
+            if (!mounted) return;
+
+            console.log(
+              "Événement notification reçu :",
+              data
+            );
+
+            await loadNotifications();
+          },
+
+          onError: (error) => {
+            console.log(
+              "Erreur WebSocket NotificationsScreen :",
+              error?.message || error
+            );
+          },
+
+          onClose: (event) => {
+            console.log(
+              "WebSocket NotificationsScreen fermé :",
+              event?.code,
+              event?.reason
+            );
+          },
+        });
+
+      } catch (error) {
+        console.log(
+          "Connexion WebSocket indisponible :",
+          error.message
+        );
+      }
+    };
+
+    connectWebSocket();
+
+    return () => {
+      mounted = false;
+      websocketService.disconnect();
+    };
+  }, [loadNotifications]);
+
+  // =====================================================
+  // ACTUALISATION MANUELLE
   // =====================================================
 
   const handleRefresh = async () => {
     setRefreshing(true);
 
-    await loadNotifications();
-
-    setRefreshing(false);
+    try {
+      await loadNotifications();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   // =====================================================
@@ -146,31 +225,93 @@ export default function NotificationsScreen({ navigation }) {
   // =====================================================
 
   const handleMarkAsRead = async (notification) => {
-    if (notification.is_read) {
-      return;
+    if (!notification || notification.is_read) {
+      return true;
     }
 
     try {
-      // Mise à jour backend
-      await notificationService.markAsRead(notification.id);
+      await notificationService.markAsRead(
+        notification.id
+      );
 
-      // Mise à jour immédiate de l'interface
       setNotifications((previous) =>
         previous.map((item) =>
-          item.id === notification.id
+          String(item.id) === String(notification.id)
             ? { ...item, is_read: true }
             : item
         )
       );
 
-      // Mise à jour du compteur
       setUnreadCount((previous) =>
         Math.max(0, previous - 1)
       );
+
+      return true;
+
     } catch (err) {
       console.log(
         "Erreur lecture notification :",
         err.response?.data || err.message
+      );
+
+      return false;
+    }
+  };
+
+  // =====================================================
+  // OUVRIR UNE NOTIFICATION
+  // =====================================================
+
+  const handleNotificationPress = async (notification) => {
+    if (!notification) {
+      return;
+    }
+
+    const notificationId = String(notification.id);
+
+    // Éviter les doubles clics.
+    if (processingIds.includes(notificationId)) {
+      return;
+    }
+
+    setProcessingIds((previous) => [
+      ...previous,
+      notificationId,
+    ]);
+
+    try {
+      // Marquer comme lue avant la navigation.
+      if (!notification.is_read) {
+        await handleMarkAsRead(notification);
+      }
+
+      const type = String(
+        notification.notification_type || ""
+      ).toUpperCase();
+
+      // Navigation vers le détail de l'annonce.
+      if (
+        type === "ANNONCE" &&
+        notification.target_id !== null &&
+        notification.target_id !== undefined
+      ) {
+        navigation.navigate("AnnouncementDetails", {
+          announcementId: notification.target_id,
+        });
+
+        return;
+      }
+
+      // Les autres types seront associés à leurs écrans
+      // respectifs lorsque leurs destinations seront définies.
+      console.log(
+        "Aucune destination configurée pour cette notification :",
+        type
+      );
+
+    } finally {
+      setProcessingIds((previous) =>
+        previous.filter((id) => id !== notificationId)
       );
     }
   };
@@ -197,11 +338,15 @@ export default function NotificationsScreen({ navigation }) {
       );
 
       setUnreadCount(0);
+
     } catch (err) {
       console.log(
         "Erreur lecture globale :",
         err.response?.data || err.message
       );
+
+      await loadNotifications();
+
     } finally {
       setMarkingAll(false);
     }
@@ -274,17 +419,21 @@ export default function NotificationsScreen({ navigation }) {
 
     const read = Boolean(item.is_read);
 
+    const processing = processingIds.includes(
+      String(item.id)
+    );
+
     return (
       <Pressable
-        onPress={() => handleMarkAsRead(item)}
+        onPress={() => handleNotificationPress(item)}
+        disabled={processing}
+        android_ripple={{ color: "#DBEAFE" }}
         className={`mb-3 flex-row rounded-2xl border p-4 ${
           read
             ? "border-gray-100 bg-white"
             : "border-blue-100 bg-blue-50"
         }`}
       >
-        {/* ICÔNE */}
-
         <View
           className="mr-3 h-12 w-12 items-center justify-center rounded-2xl"
           style={{
@@ -298,8 +447,6 @@ export default function NotificationsScreen({ navigation }) {
             color={read ? "#64748B" : PRIMARY}
           />
         </View>
-
-        {/* CONTENU */}
 
         <View className="flex-1">
           <View className="flex-row items-start justify-between">
@@ -316,21 +463,28 @@ export default function NotificationsScreen({ navigation }) {
             {item.message || ""}
           </Text>
 
-          {/* DATE ET ÉTAT */}
-
           <View className="mt-3 flex-row items-center justify-between">
             <Text className="text-xs text-gray-400">
               {formatDate(item.created_at)}
             </Text>
 
-            {!read && (
+            {processing ? (
+              <ActivityIndicator
+                size="small"
+                color={PRIMARY}
+              />
+            ) : !read ? (
               <View className="flex-row items-center">
                 <Check size={13} color={PRIMARY} />
 
                 <Text className="ml-1 text-xs font-semibold text-[#173B70]">
-                  Marquer comme lue
+                  Ouvrir et marquer comme lue
                 </Text>
               </View>
+            ) : (
+              <Text className="text-xs text-gray-400">
+                Consulter
+              </Text>
             )}
           </View>
         </View>
@@ -349,9 +503,7 @@ export default function NotificationsScreen({ navigation }) {
         barStyle="dark-content"
       />
 
-      {/* =================================================
-          HEADER
-      ================================================= */}
+      {/* HEADER */}
 
       <View className="flex-row items-center justify-between border-b border-gray-100 bg-white px-5 py-4">
         <View className="flex-row items-center">
@@ -378,9 +530,7 @@ export default function NotificationsScreen({ navigation }) {
         </View>
       </View>
 
-      {/* =================================================
-          ACTIONS
-      ================================================= */}
+      {/* ACTIONS */}
 
       <View className="flex-row items-center justify-between px-5 py-4">
         <Text className="text-base font-bold text-[#173B70]">
@@ -411,9 +561,7 @@ export default function NotificationsScreen({ navigation }) {
         )}
       </View>
 
-      {/* =================================================
-          CONTENU
-      ================================================= */}
+      {/* CONTENU */}
 
       {loading ? (
         <View className="flex-1 items-center justify-center">
