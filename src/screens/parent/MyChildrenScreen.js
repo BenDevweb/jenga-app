@@ -65,6 +65,7 @@ const mapStudent = (student) => {
   const avatar = getAvatarStyle(student.id);
 
   const classe = student.classe;
+  const school = classe?.school;
 
   return {
     ...student,
@@ -75,6 +76,10 @@ const mapStudent = (student) => {
       ? classe.display_name ||
         `${classe.title || ""} ${classe.level || ""}`.trim()
       : "Classe non attribuée",
+
+    // Informations de l'établissement
+    schoolName: school?.name || "Établissement non renseigné",
+    schoolCode: school?.code || null,
 
     matricule: student.matricule || "Non attribué",
 
@@ -146,11 +151,13 @@ function ChildCard({ child, navigation }) {
     });
   };
 
-  const statusStyle = getStatusStyle(child.status === "Élève actif"
-    ? "active"
-    : child.status === "En attente d'inscription"
-      ? "pending"
-      : child.status);
+  const statusStyle = getStatusStyle(
+    child.status === "Élève actif"
+      ? "active"
+      : child.status === "En attente d'inscription"
+        ? "pending"
+        : child.status
+  );
 
   return (
     <View className="mb-4 overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white">
@@ -180,6 +187,7 @@ function ChildCard({ child, navigation }) {
 
         {/* Informations de l'élève */}
         <View className="ml-3 flex-1">
+
           <Text
             className="text-base font-extrabold text-[#182B49]"
             numberOfLines={1}
@@ -187,6 +195,19 @@ function ChildCard({ child, navigation }) {
             {child.fullName}
           </Text>
 
+          {/* Établissement scolaire */}
+          <View className="mt-1 flex-row items-center">
+            <School size={13} color="#718096" />
+
+            <Text
+              className="ml-1 flex-1 text-xs text-gray-500"
+              numberOfLines={1}
+            >
+              {child.schoolName}
+            </Text>
+          </View>
+
+          {/* Classe */}
           <View className="mt-1 flex-row items-center">
             <GraduationCap size={14} color="#718096" />
 
@@ -195,6 +216,7 @@ function ChildCard({ child, navigation }) {
             </Text>
           </View>
 
+          {/* Matricule */}
           <Text className="mt-1 text-xs text-gray-400">
             Matricule : {child.matricule}
           </Text>
@@ -241,7 +263,9 @@ function ClassFilter({ classes, selectedClassId, onSelect }) {
       <Pressable
         onPress={() => onSelect(null)}
         className={`mr-2 rounded-full px-4 py-2 ${
-          selectedClassId === null ? "bg-[#173B70]" : "bg-white border border-gray-200"
+          selectedClassId === null
+            ? "bg-[#173B70]"
+            : "bg-white border border-gray-200"
         }`}
       >
         <Text
@@ -262,7 +286,9 @@ function ClassFilter({ classes, selectedClassId, onSelect }) {
             key={id}
             onPress={() => onSelect(id)}
             className={`mr-2 rounded-full px-4 py-2 ${
-              selected ? "bg-[#173B70]" : "bg-white border border-gray-200"
+              selected
+                ? "bg-[#173B70]"
+                : "bg-white border border-gray-200"
             }`}
           >
             <Text
@@ -294,6 +320,25 @@ export default function MyChildrenScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+
+  // Établissements associés aux enfants
+  const schoolNames = [
+    ...new Set(
+      children
+        .map((child) => child.schoolName)
+        .filter(
+          (name) =>
+            name && name !== "Établissement non renseigné"
+        )
+    ),
+  ];
+
+  const schoolLabel =
+    schoolNames.length === 1
+      ? schoolNames[0]
+      : schoolNames.length > 1
+        ? `${schoolNames.length} établissements associés`
+        : "Établissement non renseigné";
 
   // Chargement du tableau de bord parent
   const loadDashboard = useCallback(async (showLoader = true) => {
@@ -439,11 +484,15 @@ export default function MyChildrenScreen({ navigation }) {
             </View>
           </View>
 
+          {/* Établissement(s) des enfants */}
           <View className="mt-5 flex-row items-center rounded-xl bg-white/10 p-3">
             <School size={18} color="#F4B942" />
 
-            <Text className="ml-2 flex-1 text-xs font-semibold text-white">
-              Complexe Scolaire Jenga
+            <Text
+              className="ml-2 flex-1 text-xs font-semibold text-white"
+              numberOfLines={2}
+            >
+              {loading ? "Chargement de l'établissement..." : schoolLabel}
             </Text>
           </View>
         </View>
