@@ -1,6 +1,7 @@
 
 import React, {
   useCallback,
+  useEffect,
   useState,
 } from "react";
 
@@ -62,10 +63,47 @@ const getClassName = (child) => {
   );
 };
 
-const getAttendanceSummary = (child) =>
-  child?.attendance_summary ||
-  child?.attendance ||
-  {};
+// Récupération du résumé sans se bloquer sur un objet vide.
+const getAttendanceSummary = (child) => {
+  const summary = child?.attendance_summary;
+  const attendance = child?.attendance;
+
+  if (
+    summary &&
+    typeof summary === "object" &&
+    Object.keys(summary).length > 0
+  ) {
+    return summary;
+  }
+
+  if (
+    attendance &&
+    typeof attendance === "object" &&
+    Object.keys(attendance).length > 0
+  ) {
+    return attendance;
+  }
+
+  return {};
+};
+
+const toNumber = (...values) => {
+  for (const value of values) {
+    if (
+      value !== undefined &&
+      value !== null &&
+      value !== ""
+    ) {
+      const number = Number(value);
+
+      if (Number.isFinite(number)) {
+        return number;
+      }
+    }
+  }
+
+  return 0;
+};
 
 const formatDate = (value) => {
   if (!value) return "Date non renseignée";
@@ -144,44 +182,6 @@ const extractAttendances = (response) => {
   }
 
   return [];
-};
-
-// --------------------------------------------------
-// RECHERCHE D'UN POINTAGE
-// --------------------------------------------------
-
-const findAttendanceForChild = async (
-  child,
-  attendanceId
-) => {
-  // Vérifier d'abord les dernières présences du dashboard.
-  const recentAttendances = Array.isArray(
-    child?.recent_attendances
-  )
-    ? child.recent_attendances
-    : [];
-
-  const recentMatch = recentAttendances.find(
-    (item) => String(item.id) === String(attendanceId)
-  );
-
-  if (recentMatch) {
-    return recentMatch;
-  }
-
-  // Sinon consulter l'historique REST de l'élève.
-  const response = await parentService.getAttendanceHistory(
-    child.id,
-    { page_size: 100 }
-  );
-
-  const history = extractAttendances(response);
-
-  return (
-    history.find(
-      (item) => String(item.id) === String(attendanceId)
-    ) || null
-  );
 };
 
 // --------------------------------------------------
@@ -346,12 +346,104 @@ export default function PresencesScreen({ navigation, route }) {
     route?.params?.child || null
   );
 
+  const [attendanceHistory, setAttendanceHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   // ------------------------------------------------
-  // LOAD DASHBOARD + PROCESS ABSENCE NOTIFICATION
+  // LOAD COMPLETE ATTENDANCE HISTORY
+  // ------------------------------------------------
+
+  const loadChildAttendanceHistory = useCallback(
+    async (studentId) => {
+      if (!studentId) {
+        setAttendanceHistory([]);
+        return;
+      }
+
+      try {
+        setHistoryLoading(true);
+        setHistoryError("");
+
+        const response =
+          await parentService.getAttendanceHistory(
+            studentId,
+            { page_size: 100 }
+          );
+
+        const history = extractAttendances(response);
+
+        history.sort((a, b) => {
+          return (
+            new Date(b.date).getTime() -
+            new Date(a.date).getTime()
+          );
+        });
+
+        setAttendanceHistory(history);
+      } catch (err) {
+        console.error(
+          "Erreur chargement historique :",
+          err.response?.data || err.message
+        );
+
+        setHistoryError(
+          err.response?.data?.detail ||
+          err.message ||
+          "Impossible de récupérer l'historique."
+        );
+
+        setAttendanceHistory([]);
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    []
+  );
+
+  // ------------------------------------------------
+  // SEARCH ATTENDANCE FOR NOTIFICATION NAVIGATION
+  // ------------------------------------------------
+
+  const findAttendanceForChild = useCallback(
+    async (child, attendanceId) => {
+      const recentAttendances = Array.isArray(
+        child?.recent_attendances
+      )
+        ? child.recent_attendances
+        : [];
+
+      const recentMatch = recentAttendances.find(
+        (item) => String(item.id) === String(attendanceId)
+      );
+
+      if (recentMatch) {
+        return recentMatch;
+      }
+
+      const response =
+        await parentService.getAttendanceHistory(
+          child.id,
+          { page_size: 100 }
+        );
+
+      const history = extractAttendances(response);
+
+      return (
+        history.find(
+          (item) => String(item.id) === String(attendanceId)
+        ) || null
+      );
+    },
+    []
+  );
+
+  // ------------------------------------------------
+  // LOAD DASHBOARD
   // ------------------------------------------------
 
   const loadData = useCallback(async () => {
@@ -366,7 +458,6 @@ export default function PresencesScreen({ navigation, route }) {
 
       setChildren(receivedChildren);
 
-      // Déterminer l'enfant à sélectionner.
       const requestedChild = route?.params?.child;
 
       const requestedMatch = requestedChild
@@ -391,6 +482,13 @@ export default function PresencesScreen({ navigation, route }) {
 
       setSelectedChild(childToSelect);
 
+      // Récupération de l'historique de l'enfant sélectionné.
+      if (childToSelect) {
+        await loadChildAttendanceHistory(childToSelect.id);
+      } else {
+        setAttendanceHistory([]);
+      }
+
       // ------------------------------------------------
       // NOTIFICATION D'ABSENCE
       // ------------------------------------------------
@@ -403,14 +501,13 @@ export default function PresencesScreen({ navigation, route }) {
       if (attendanceId && shouldOpenJustification) {
         let match = null;
 
-        // Rechercher uniquement parmi les enfants associés
-        // au parent authentifié.
         for (const child of receivedChildren) {
           try {
-            const attendance = await findAttendanceForChild(
-              child,
-              attendanceId
-            );
+            const attendance =
+              await findAttendanceForChild(
+                child,
+                attendanceId
+              );
 
             if (attendance) {
               match = {
@@ -428,7 +525,6 @@ export default function PresencesScreen({ navigation, route }) {
           }
         }
 
-        // Nettoyer les paramètres avant la navigation.
         navigation.setParams({
           attendanceId: undefined,
           notificationId: undefined,
@@ -438,12 +534,14 @@ export default function PresencesScreen({ navigation, route }) {
         if (!match) {
           Alert.alert(
             "Absence introuvable",
-            "Le pointage demandé est introuvable dans l'historique de vos enfants. Actualisez vos présences."
+            "Le pointage demandé est introuvable dans l'historique de vos enfants."
           );
         } else {
           const { attendance, child } = match;
 
           setSelectedChild(child);
+
+          await loadChildAttendanceHistory(child.id);
 
           if (attendance.status !== "absent") {
             Alert.alert(
@@ -479,7 +577,6 @@ export default function PresencesScreen({ navigation, route }) {
           }
         }
       }
-
     } catch (err) {
       console.log("========== ERREUR PRESENCES ==========");
       console.log("Message :", err.message);
@@ -492,7 +589,6 @@ export default function PresencesScreen({ navigation, route }) {
         err.message ||
         "Impossible de récupérer les statistiques."
       );
-
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -504,6 +600,8 @@ export default function PresencesScreen({ navigation, route }) {
     route?.params?.notificationId,
     selectedChild?.id,
     navigation,
+    loadChildAttendanceHistory,
+    findAttendanceForChild,
   ]);
 
   // ------------------------------------------------
@@ -514,6 +612,24 @@ export default function PresencesScreen({ navigation, route }) {
     useCallback(() => {
       loadData();
     }, [loadData])
+  );
+
+  // ------------------------------------------------
+  // SELECT CHILD
+  // ------------------------------------------------
+
+  const handleSelectChild = useCallback(
+    async (child) => {
+      if (String(selectedChild?.id) === String(child.id)) {
+        return;
+      }
+
+      setSelectedChild(child);
+      setAttendanceHistory([]);
+
+      await loadChildAttendanceHistory(child.id);
+    },
+    [selectedChild?.id, loadChildAttendanceHistory]
   );
 
   // ------------------------------------------------
@@ -550,48 +666,47 @@ export default function PresencesScreen({ navigation, route }) {
 
   const summary = getAttendanceSummary(selectedChild);
 
-  const present = Number(
-    summary.total_present ?? summary.present ?? 0
+  const present = toNumber(
+    summary.total_present,
+    summary.present
   );
 
-  const absent = Number(
-    summary.total_absences ?? summary.absent ?? 0
+  const absent = toNumber(
+    summary.total_absences,
+    summary.absent
   );
 
-  const justified = Number(
-    summary.justified_absences ?? 0
+  const justified = toNumber(
+    summary.justified_absences
   );
 
-  const pending = Number(
-    summary.pending_absences ??
-    summary.pending_justifications ??
-    0
+  const pending = toNumber(
+    summary.pending_absences,
+    summary.pending_justifications
   );
 
-  const rejected = Number(
-    summary.rejected_absences ??
-    summary.rejected_justifications ??
-    0
+  const rejected = toNumber(
+    summary.rejected_absences,
+    summary.rejected_justifications
   );
 
-  const unjustified = Number(
-    summary.unjustified_absences ?? 0
+  const unjustified = toNumber(
+    summary.unjustified_absences
   );
 
-  const totalDays = Number(
-    summary.total_days ?? present + absent
+  const totalDays = toNumber(
+    summary.total_days,
+    present + absent
   );
 
-  const attendanceRate = Number(
-    summary.attendance_rate ??
-    (totalDays > 0 ? (present / totalDays) * 100 : 0)
+  const attendanceRate = toNumber(
+    summary.attendance_rate,
+    totalDays > 0
+      ? (present / totalDays) * 100
+      : 0
   );
 
-  const history = Array.isArray(
-    selectedChild?.recent_attendances
-  )
-    ? selectedChild.recent_attendances
-    : [];
+  const history = attendanceHistory;
 
   // ------------------------------------------------
   // LOADING
@@ -704,7 +819,7 @@ export default function PresencesScreen({ navigation, route }) {
               return (
                 <Pressable
                   key={child.id}
-                  onPress={() => setSelectedChild(child)}
+                  onPress={() => handleSelectChild(child)}
                   className={`mr-3 rounded-2xl border-2 px-4 py-3 ${
                     active
                       ? "border-[#F4B942] bg-blue-50"
@@ -839,14 +954,48 @@ export default function PresencesScreen({ navigation, route }) {
                   </Text>
 
                   <Text className="mt-1 text-xs text-slate-400">
-                    Dernières présences et absences enregistrées
+                    Présences et absences enregistrées
                   </Text>
                 </View>
 
                 <CalendarDays size={22} color={PRIMARY} />
               </View>
 
-              {history.length > 0 ? (
+              {historyLoading ? (
+                <View className="items-center rounded-2xl bg-white p-6">
+                  <ActivityIndicator
+                    size="small"
+                    color={PRIMARY}
+                  />
+
+                  <Text className="mt-3 text-sm text-slate-500">
+                    Chargement de l'historique...
+                  </Text>
+                </View>
+              ) : historyError ? (
+                <View className="items-center rounded-2xl bg-white p-6">
+                  <AlertCircle size={30} color={RED} />
+
+                  <Text className="mt-3 text-center font-bold text-[#173B70]">
+                    Impossible de charger l'historique
+                  </Text>
+
+                  <Text className="mt-2 text-center text-xs text-slate-500">
+                    {historyError}
+                  </Text>
+
+                  <Pressable
+                    onPress={() =>
+                      loadChildAttendanceHistory(selectedChild.id)
+                    }
+                    className="mt-4 rounded-xl bg-[#173B70] px-5 py-3"
+                  >
+                    <Text className="font-bold text-white">
+                      Réessayer
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : history.length > 0 ? (
                 history.map((item, index) => (
                   <AttendanceItem
                     key={item.id || `${item.date}-${index}`}
@@ -869,7 +1018,7 @@ export default function PresencesScreen({ navigation, route }) {
               )}
 
               <Text className="mt-2 text-center text-xs text-slate-400">
-                L'historique affiché correspond aux dernières entrées fournies par le serveur.
+                L'historique affiche les pointages récupérés depuis le serveur.
               </Text>
             </View>
           </>

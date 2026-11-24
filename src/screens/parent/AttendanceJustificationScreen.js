@@ -79,7 +79,12 @@ export default function AttendanceJustificationScreen({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  /**
+   * Sélectionner une pièce justificative.
+   */
   const handlePickDocument = async () => {
+    if (submitting) return;
+
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ALLOWED_TYPES,
@@ -99,6 +104,7 @@ export default function AttendanceJustificationScreen({
         return;
       }
 
+      // Vérification de la taille.
       if (
         selectedFile.size != null &&
         selectedFile.size > MAX_FILE_SIZE
@@ -110,6 +116,7 @@ export default function AttendanceJustificationScreen({
         return;
       }
 
+      // Vérification du type MIME.
       if (
         selectedFile.mimeType &&
         !ALLOWED_TYPES.includes(selectedFile.mimeType)
@@ -124,7 +131,10 @@ export default function AttendanceJustificationScreen({
       setDocument(selectedFile);
       setError("");
     } catch (err) {
-      console.error("Erreur sélection document :", err);
+      console.error(
+        "Erreur sélection document :",
+        err
+      );
 
       Alert.alert(
         "Erreur",
@@ -133,10 +143,19 @@ export default function AttendanceJustificationScreen({
     }
   };
 
+  /**
+   * Retirer le document sélectionné.
+   */
   const handleRemoveDocument = () => {
+    if (submitting) return;
+
     setDocument(null);
   };
 
+  /**
+   * Récupérer un message d'erreur lisible
+   * depuis Django REST Framework ou Axios.
+   */
   const getServerError = (err) => {
     const data = err?.response?.data;
 
@@ -169,7 +188,15 @@ export default function AttendanceJustificationScreen({
     return "Impossible d'envoyer la justification.";
   };
 
+  /**
+   * Soumettre la justification d'absence.
+   *
+   * parentService se charge de construire le FormData
+   * et d'envoyer la requête multipart à Django.
+   */
   const handleSubmit = async () => {
+    if (submitting) return;
+
     if (!attendance?.id) {
       Alert.alert(
         "Erreur",
@@ -187,7 +214,12 @@ export default function AttendanceJustificationScreen({
       return;
     }
 
-    if (submitting) return;
+    if (trimmedReason.length > 2000) {
+      setError(
+        "Le motif ne peut pas dépasser 2000 caractères."
+      );
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -198,9 +230,15 @@ export default function AttendanceJustificationScreen({
         document: document,
       };
 
-      await parentService.submitAttendanceJustification(
-        attendance.id,
-        payload
+      const response =
+        await parentService.submitAttendanceJustification(
+          attendance.id,
+          payload
+        );
+
+      console.log(
+        "Justification envoyée avec succès :",
+        response
       );
 
       Alert.alert(
@@ -225,6 +263,9 @@ export default function AttendanceJustificationScreen({
     }
   };
 
+  /**
+   * Vérifier les paramètres de navigation.
+   */
   if (!attendance || !child) {
     return (
       <SafeAreaView
@@ -364,7 +405,10 @@ export default function AttendanceJustificationScreen({
               value={reason}
               onChangeText={(value) => {
                 setReason(value);
-                if (error) setError("");
+
+                if (error) {
+                  setError("");
+                }
               }}
               placeholder="Exemple : Mon enfant était malade et n'a pas pu se rendre à l'école..."
               placeholderTextColor="#9CA3AF"
@@ -415,7 +459,7 @@ export default function AttendanceJustificationScreen({
                   </Text>
 
                   <Text className="mt-1 text-xs text-gray-500">
-                    {document.size
+                    {document.size != null
                       ? `${(document.size / (1024 * 1024)).toFixed(2)} Mo`
                       : "Taille non disponible"}
                   </Text>
@@ -456,10 +500,7 @@ export default function AttendanceJustificationScreen({
 
           {/* Information de validation */}
           <View className="mb-5 flex-row rounded-xl border border-blue-100 bg-blue-50 p-4">
-            <ShieldCheck
-              size={23}
-              color={PRIMARY}
-            />
+            <ShieldCheck size={23} color={PRIMARY} />
 
             <View className="ml-3 flex-1">
               <Text className="font-semibold text-gray-800">
@@ -476,10 +517,7 @@ export default function AttendanceJustificationScreen({
           {/* Erreur */}
           {!!error && (
             <View className="mb-4 flex-row items-start rounded-xl border border-red-200 bg-red-50 p-3">
-              <AlertCircle
-                size={20}
-                color={RED}
-              />
+              <AlertCircle size={20} color={RED} />
 
               <Text className="ml-2 flex-1 text-sm leading-5 text-red-700">
                 {error}

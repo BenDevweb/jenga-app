@@ -14,33 +14,114 @@ const parentService = {
   },
 
   /**
-   * Historique des présences et absences d'un élève.
+   * Historique complet des présences et absences
+   * d'un élève avec gestion de la pagination DRF.
+   *
+   * Retourne toujours un tableau de pointages.
    */
   async getAttendanceHistory(studentId, params = {}) {
     if (!studentId) {
-      throw new Error("L'identifiant de l'élève est obligatoire.");
+      throw new Error(
+        "L'identifiant de l'élève est obligatoire."
+      );
     }
 
-    const response = await api.get("/studentAttendance/", {
-      params: {
-        ...params,
-        student_id: studentId,
-      },
+    const pageSize = Math.max(
+      1,
+      Number(params.page_size) || 100
+    );
+
+    let nextUrl = "/studentAttendance/";
+    let firstRequest = true;
+
+    const attendances = [];
+    const visitedUrls = new Set();
+
+    while (nextUrl) {
+      const response = firstRequest
+        ? await api.get(nextUrl, {
+            params: {
+              ...params,
+              student_id: studentId,
+              page_size: pageSize,
+            },
+          })
+        : await api.get(nextUrl);
+
+      firstRequest = false;
+
+      const data = response.data;
+
+      // API sans pagination : réponse directement sous forme de tableau.
+      if (Array.isArray(data)) {
+        attendances.push(...data);
+        break;
+      }
+
+      // API paginée Django REST Framework.
+      if (Array.isArray(data?.results)) {
+        attendances.push(...data.results);
+      } else if (Array.isArray(data?.attendances)) {
+        attendances.push(...data.attendances);
+      }
+
+      // Récupérer l'URL de la page suivante.
+      nextUrl = data?.next || null;
+
+      // Protection contre une boucle de pagination.
+      if (nextUrl) {
+        if (visitedUrls.has(nextUrl)) {
+          console.warn(
+            "Pagination interrompue : URL déjà visitée."
+          );
+
+          break;
+        }
+
+        visitedUrls.add(nextUrl);
+      }
+    }
+
+    // Tri chronologique décroissant.
+    attendances.sort((a, b) => {
+      return (
+        new Date(b.date).getTime() -
+        new Date(a.date).getTime()
+      );
     });
 
-    return response.data;
+    return attendances;
   },
 
   /**
    * Soumettre une justification d'absence.
-   * Le document est facultatif.
+   *
+   * Endpoint :
+   * POST /studentAttendance/{attendanceId}/justify/
+   *
+   * Données :
+   * - reason : motif obligatoire
+   * - document : pièce justificative facultative
+   *
+   * Le document est transmis en multipart/form-data.
    */
   async submitAttendanceJustification(attendanceId, data) {
     if (!attendanceId) {
-      throw new Error("L'identifiant de la présence est obligatoire.");
+      throw new Error(
+        "L'identifiant de la présence est obligatoire."
+      );
     }
 
-    const reason = data?.reason?.trim();
+    if (!data || typeof data !== "object") {
+      throw new Error(
+        "Les informations de justification sont obligatoires."
+      );
+    }
+
+    const reason =
+      typeof data.reason === "string"
+        ? data.reason.trim()
+        : "";
 
     if (!reason || reason.length < 5) {
       throw new Error(
@@ -48,19 +129,30 @@ const parentService = {
       );
     }
 
+    if (reason.length > 2000) {
+      throw new Error(
+        "Le motif ne peut pas dépasser 2000 caractères."
+      );
+    }
+
     const formData = new FormData();
 
     formData.append("reason", reason);
 
+    // Document facultatif.
     if (data.document) {
-      if (!data.document.uri) {
-        throw new Error("Le fichier sélectionné est invalide.");
+      const file = data.document;
+
+      if (!file.uri) {
+        throw new Error(
+          "Le fichier sélectionné est invalide."
+        );
       }
 
       formData.append("document", {
-        uri: data.document.uri,
-        name: data.document.name || "justification.pdf",
-        type: data.document.mimeType || "application/pdf",
+        uri: file.uri,
+        name: file.name || "justification",
+        type: file.mimeType || "application/octet-stream",
       });
     }
 
