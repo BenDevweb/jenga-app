@@ -11,6 +11,7 @@ import {
   Pressable,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from "react-native";
 
 import {
@@ -126,6 +127,64 @@ const getStatusInfo = (item) => {
 };
 
 // --------------------------------------------------
+// EXTRACTION DE L'HISTORIQUE
+// --------------------------------------------------
+
+const extractAttendances = (response) => {
+  if (Array.isArray(response)) {
+    return response;
+  }
+
+  if (Array.isArray(response?.results)) {
+    return response.results;
+  }
+
+  if (Array.isArray(response?.attendances)) {
+    return response.attendances;
+  }
+
+  return [];
+};
+
+// --------------------------------------------------
+// RECHERCHE D'UN POINTAGE
+// --------------------------------------------------
+
+const findAttendanceForChild = async (
+  child,
+  attendanceId
+) => {
+  // Vérifier d'abord les dernières présences du dashboard.
+  const recentAttendances = Array.isArray(
+    child?.recent_attendances
+  )
+    ? child.recent_attendances
+    : [];
+
+  const recentMatch = recentAttendances.find(
+    (item) => String(item.id) === String(attendanceId)
+  );
+
+  if (recentMatch) {
+    return recentMatch;
+  }
+
+  // Sinon consulter l'historique REST de l'élève.
+  const response = await parentService.getAttendanceHistory(
+    child.id,
+    { page_size: 100 }
+  );
+
+  const history = extractAttendances(response);
+
+  return (
+    history.find(
+      (item) => String(item.id) === String(attendanceId)
+    ) || null
+  );
+};
+
+// --------------------------------------------------
 // STATISTIC CARD
 // --------------------------------------------------
 
@@ -171,11 +230,6 @@ function AttendanceItem({ item, onJustify }) {
   const status = getStatusInfo(item);
   const StatusIcon = status.icon;
 
-  // Une nouvelle justification est possible si :
-  // - l'élève est absent ;
-  // - aucune justification n'est encore soumise ;
-  // - ou la précédente justification a été rejetée.
-
   const justificationStatus =
     item.justification_status || "none";
 
@@ -217,7 +271,6 @@ function AttendanceItem({ item, onJustify }) {
         </View>
       </View>
 
-      {/* Motif déjà communiqué */}
       {item.justification_reason ? (
         <View className="mt-3 rounded-xl bg-slate-50 p-3">
           <Text className="text-xs font-bold text-slate-600">
@@ -230,7 +283,6 @@ function AttendanceItem({ item, onJustify }) {
         </View>
       ) : null}
 
-      {/* Commentaire de l'établissement */}
       {item.review_comment ? (
         <View className="mt-2 rounded-xl bg-blue-50 p-3">
           <Text className="text-xs font-bold text-[#173B70]">
@@ -243,7 +295,6 @@ function AttendanceItem({ item, onJustify }) {
         </View>
       ) : null}
 
-      {/* Bouton de justification */}
       {canJustify && (
         <Pressable
           onPress={() => onJustify(item)}
@@ -259,7 +310,6 @@ function AttendanceItem({ item, onJustify }) {
         </Pressable>
       )}
 
-      {/* Message lorsque la demande est en attente */}
       {justificationStatus === "pending" &&
         item.status === "absent" && (
           <View className="mt-3 flex-row items-center rounded-xl bg-amber-50 p-3">
@@ -271,7 +321,6 @@ function AttendanceItem({ item, onJustify }) {
           </View>
         )}
 
-      {/* Message lorsque la demande est approuvée */}
       {justificationStatus === "approved" &&
         item.status === "absent" && (
           <View className="mt-3 flex-row items-center rounded-xl bg-green-50 p-3">
@@ -302,7 +351,7 @@ export default function PresencesScreen({ navigation, route }) {
   const [error, setError] = useState("");
 
   // ------------------------------------------------
-  // LOAD DASHBOARD
+  // LOAD DASHBOARD + PROCESS ABSENCE NOTIFICATION
   // ------------------------------------------------
 
   const loadData = useCallback(async () => {
@@ -311,44 +360,131 @@ export default function PresencesScreen({ navigation, route }) {
 
       const response = await parentService.getDashboard();
 
-      console.log(
-        "========== PARENT DASHBOARD ==========",
-        JSON.stringify(response, null, 2)
-      );
-
       const receivedChildren = Array.isArray(response.children)
         ? response.children
         : [];
 
       setChildren(receivedChildren);
 
-      setSelectedChild((previous) => {
-        const requestedChild = route?.params?.child;
+      // Déterminer l'enfant à sélectionner.
+      const requestedChild = route?.params?.child;
 
-        const requestedMatch = requestedChild
-          ? receivedChildren.find(
-              (child) =>
-                String(child.id) === String(requestedChild.id)
-            )
-          : null;
+      const requestedMatch = requestedChild
+        ? receivedChildren.find(
+            (child) =>
+              String(child.id) === String(requestedChild.id)
+          )
+        : null;
 
-        if (requestedMatch) return requestedMatch;
+      const selectedMatch = selectedChild
+        ? receivedChildren.find(
+            (child) =>
+              String(child.id) === String(selectedChild.id)
+          )
+        : null;
 
-        const previousMatch = previous
-          ? receivedChildren.find(
-              (child) =>
-                String(child.id) === String(previous.id)
-            )
-          : null;
+      const childToSelect =
+        requestedMatch ||
+        selectedMatch ||
+        receivedChildren[0] ||
+        null;
 
-        return previousMatch || receivedChildren[0] || null;
-      });
+      setSelectedChild(childToSelect);
+
+      // ------------------------------------------------
+      // NOTIFICATION D'ABSENCE
+      // ------------------------------------------------
+
+      const attendanceId = route?.params?.attendanceId;
+
+      const shouldOpenJustification =
+        route?.params?.openJustification === true;
+
+      if (attendanceId && shouldOpenJustification) {
+        let match = null;
+
+        // Rechercher uniquement parmi les enfants associés
+        // au parent authentifié.
+        for (const child of receivedChildren) {
+          try {
+            const attendance = await findAttendanceForChild(
+              child,
+              attendanceId
+            );
+
+            if (attendance) {
+              match = {
+                attendance,
+                child,
+              };
+
+              break;
+            }
+          } catch (searchError) {
+            console.error(
+              `Erreur de recherche du pointage pour l'élève ${child.id}:`,
+              searchError
+            );
+          }
+        }
+
+        // Nettoyer les paramètres avant la navigation.
+        navigation.setParams({
+          attendanceId: undefined,
+          notificationId: undefined,
+          openJustification: undefined,
+        });
+
+        if (!match) {
+          Alert.alert(
+            "Absence introuvable",
+            "Le pointage demandé est introuvable dans l'historique de vos enfants. Actualisez vos présences."
+          );
+        } else {
+          const { attendance, child } = match;
+
+          setSelectedChild(child);
+
+          if (attendance.status !== "absent") {
+            Alert.alert(
+              "Pointage indisponible",
+              "Ce pointage ne correspond pas à une absence."
+            );
+          } else {
+            const justificationStatus =
+              attendance.justification_status || "none";
+
+            if (
+              !["none", "rejected"].includes(
+                justificationStatus
+              )
+            ) {
+              Alert.alert(
+                "Justification indisponible",
+                justificationStatus === "pending"
+                  ? "Une justification est déjà en attente d'examen."
+                  : "Cette absence a déjà été justifiée par l'établissement."
+              );
+            } else {
+              navigation.navigate(
+                "AttendanceJustification",
+                {
+                  attendance,
+                  child,
+                  notificationId:
+                    route?.params?.notificationId || null,
+                }
+              );
+            }
+          }
+        }
+      }
+
     } catch (err) {
       console.log("========== ERREUR PRESENCES ==========");
       console.log("Message :", err.message);
       console.log("Status :", err.response?.status);
       console.log("Réponse :", err.response?.data);
-      console.log("======================================");
 
       setError(
         err.response?.data?.detail ||
@@ -356,11 +492,19 @@ export default function PresencesScreen({ navigation, route }) {
         err.message ||
         "Impossible de récupérer les statistiques."
       );
+
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [route?.params?.child?.id]);
+  }, [
+    route?.params?.child?.id,
+    route?.params?.attendanceId,
+    route?.params?.openJustification,
+    route?.params?.notificationId,
+    selectedChild?.id,
+    navigation,
+  ]);
 
   // ------------------------------------------------
   // REFRESH WHEN SCREEN GETS FOCUS
@@ -387,6 +531,10 @@ export default function PresencesScreen({ navigation, route }) {
 
   const handleJustify = (attendance) => {
     if (!selectedChild || !attendance?.id) {
+      return;
+    }
+
+    if (attendance.status !== "absent") {
       return;
     }
 

@@ -1,3 +1,4 @@
+
 import api from "./api";
 
 const notificationService = {
@@ -5,7 +6,11 @@ const notificationService = {
    * Récupérer les notifications du parent connecté.
    */
   async getNotifications(params = {}) {
-    const response = await api.get("/notifications/", { params });
+    const response = await api.get(
+      "/notifications/",
+      { params }
+    );
+
     return response.data;
   },
 
@@ -13,7 +18,10 @@ const notificationService = {
    * Récupérer le nombre de notifications non lues.
    */
   async getUnreadCount() {
-    const response = await api.get("/notifications/unread-count/");
+    const response = await api.get(
+      "/notifications/unread-count/"
+    );
+
     return response.data;
   },
 

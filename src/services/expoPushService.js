@@ -1,5 +1,6 @@
 
 import { Platform } from "react-native";
+
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
@@ -21,12 +22,15 @@ const expoPushService = {
     }
 
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", {
-        name: "Notifications Jenga",
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: "#2E7D32",
-      });
+      await Notifications.setNotificationChannelAsync(
+        "default",
+        {
+          name: "Notifications Jenga",
+          importance: Notifications.AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: "#2E7D32",
+        }
+      );
     }
 
     const { status: existingStatus } =
@@ -43,7 +47,7 @@ const expoPushService = {
 
     if (finalStatus !== "granted") {
       throw new Error(
-        "Autorisation des notifications refusée par l'utilisateur."
+        "Autorisation des notifications refusée."
       );
     }
 
@@ -66,14 +70,14 @@ const expoPushService = {
   },
 
   /**
-   * Enregistre l'appareil auprès de Django.
+   * Enregistre l'appareil auprès du backend Django.
    */
   async registerDevice() {
     try {
       const token = await this.getExpoPushToken();
 
       const response = await api.post(
-        "/push-tokens/register/",
+        "/expo-tokens/register/",
         {
           token,
           platform: Platform.OS,
@@ -95,7 +99,7 @@ const expoPushService = {
       );
 
       console.log(
-        "Appareil enregistré pour les notifications Push :",
+        "Appareil Push enregistré :",
         device.id
       );
 
@@ -107,7 +111,7 @@ const expoPushService = {
       };
     } catch (error) {
       console.error(
-        "Erreur d'enregistrement Expo Push :",
+        "Erreur enregistrement Expo Push :",
         error.response?.data || error.message
       );
 
@@ -115,13 +119,8 @@ const expoPushService = {
     }
   },
 
-  // ==========================================================
-  // ECOUTE DES CLICS SUR LES NOTIFICATIONS
-  // ==========================================================
-
   /**
-   * Écoute les clics lorsque l'application est ouverte
-   * ou lorsqu'elle revient de l'arrière-plan.
+   * Écoute les clics sur les notifications.
    */
   addNotificationResponseListener(callback) {
     return Notifications.addNotificationResponseReceivedListener(
@@ -130,16 +129,11 @@ const expoPushService = {
   },
 
   /**
-   * Récupère la dernière notification ayant ouvert
-   * l'application lorsqu'elle était complètement fermée.
+   * Récupère la dernière notification ayant ouvert l'application.
    */
   async getLastNotificationResponse() {
     return Notifications.getLastNotificationResponseAsync();
   },
-
-  // ==========================================================
-  // DESACTIVATION DE L'APPAREIL
-  // ==========================================================
 
   /**
    * Désactive l'appareil courant auprès de Django.
@@ -156,21 +150,35 @@ const expoPushService = {
       };
     }
 
-    const response = await api.post(
-      `/push-tokens/${deviceId}/deactivate/`
-    );
+    try {
+      const response = await api.post(
+        "/expo-tokens/deactivate/",
+        {
+          device_id: deviceId,
+        }
+      );
 
-    await SecureStore.deleteItemAsync(PUSH_DEVICE_ID_KEY);
+      await SecureStore.deleteItemAsync(
+        PUSH_DEVICE_ID_KEY
+      );
 
-    console.log(
-      "Appareil Push désactivé :",
-      deviceId
-    );
+      console.log(
+        "Appareil Push désactivé :",
+        deviceId
+      );
 
-    return {
-      success: true,
-      data: response.data,
-    };
+      return {
+        success: true,
+        data: response.data,
+      };
+    } catch (error) {
+      console.error(
+        "Erreur de désactivation Push :",
+        error.response?.data || error.message
+      );
+
+      throw error;
+    }
   },
 };
 

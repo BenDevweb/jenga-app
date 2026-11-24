@@ -2,6 +2,7 @@
 import React, {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -30,7 +31,7 @@ import {
 } from "lucide-react-native";
 
 import notificationService from "../services/notificationService";
-import websocketService from "../services/websocketService";
+import { useNotifications } from "../contexts/NotificationContext";
 
 // =====================================================
 // CONSTANTES
@@ -50,6 +51,12 @@ export default function NotificationsScreen({ navigation }) {
 
   // Évite plusieurs appels simultanés pour le même clic.
   const [processingIds, setProcessingIds] = useState([]);
+
+  // Empêche les mises à jour d'état après démontage.
+  const mountedRef = useRef(true);
+
+  // Connexion et dernier événement du WebSocket global.
+  const { connected, lastEvent } = useNotifications();
 
   // =====================================================
   // NORMALISATION DE LA RÉPONSE DJANGO
@@ -80,6 +87,8 @@ export default function NotificationsScreen({ navigation }) {
       const response =
         await notificationService.getUnreadCount();
 
+      if (!mountedRef.current) return;
+
       setUnreadCount(
         Math.max(
           0,
@@ -100,12 +109,16 @@ export default function NotificationsScreen({ navigation }) {
 
   const loadNotifications = useCallback(async () => {
     try {
-      setError("");
+      if (mountedRef.current) {
+        setError("");
+      }
 
       const response =
         await notificationService.getNotifications();
 
       const data = extractNotifications(response);
+
+      if (!mountedRef.current) return;
 
       setNotifications(data);
 
@@ -117,9 +130,11 @@ export default function NotificationsScreen({ navigation }) {
         err.response?.data || err.message
       );
 
-      setError(
-        "Impossible de charger les notifications. Vérifiez votre connexion."
-      );
+      if (mountedRef.current) {
+        setError(
+          "Impossible de charger les notifications. Vérifiez votre connexion."
+        );
+      }
     }
   }, [loadUnreadCount]);
 
@@ -128,14 +143,14 @@ export default function NotificationsScreen({ navigation }) {
   // =====================================================
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
 
     const initialize = async () => {
       setLoading(true);
 
       await loadNotifications();
 
-      if (mounted) {
+      if (mountedRef.current) {
         setLoading(false);
       }
     };
@@ -143,68 +158,28 @@ export default function NotificationsScreen({ navigation }) {
     initialize();
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
   }, [loadNotifications]);
 
   // =====================================================
-  // CONNEXION WEBSOCKET
+  // ÉCOUTE DU WEBSOCKET GLOBAL
   // =====================================================
 
   useEffect(() => {
-    let mounted = true;
+    if (!lastEvent) return;
 
-    const connectWebSocket = async () => {
-      try {
-        await websocketService.connect({
-          onOpen: () => {
-            console.log(
-              "NotificationsScreen : WebSocket connecté."
-            );
-          },
+    console.log(
+      "NotificationsScreen : événement global reçu :",
+      lastEvent
+    );
 
-          onNotification: async (data) => {
-            if (!mounted) return;
+    // Le WebSocket ne transporte pas nécessairement
+    // toute la notification enregistrée en base.
+    // On recharge donc les données depuis Django.
+    loadNotifications();
 
-            console.log(
-              "Événement notification reçu :",
-              data
-            );
-
-            await loadNotifications();
-          },
-
-          onError: (error) => {
-            console.log(
-              "Erreur WebSocket NotificationsScreen :",
-              error?.message || error
-            );
-          },
-
-          onClose: (event) => {
-            console.log(
-              "WebSocket NotificationsScreen fermé :",
-              event?.code,
-              event?.reason
-            );
-          },
-        });
-
-      } catch (error) {
-        console.log(
-          "Connexion WebSocket indisponible :",
-          error.message
-        );
-      }
-    };
-
-    connectWebSocket();
-
-    return () => {
-      mounted = false;
-      websocketService.disconnect();
-    };
-  }, [loadNotifications]);
+  }, [lastEvent, loadNotifications]);
 
   // =====================================================
   // ACTUALISATION MANUELLE
@@ -216,7 +191,9 @@ export default function NotificationsScreen({ navigation }) {
     try {
       await loadNotifications();
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setRefreshing(false);
+      }
     }
   };
 
@@ -233,6 +210,10 @@ export default function NotificationsScreen({ navigation }) {
       await notificationService.markAsRead(
         notification.id
       );
+
+      if (!mountedRef.current) {
+        return true;
+      }
 
       setNotifications((previous) =>
         previous.map((item) =>
@@ -310,9 +291,11 @@ export default function NotificationsScreen({ navigation }) {
       );
 
     } finally {
-      setProcessingIds((previous) =>
-        previous.filter((id) => id !== notificationId)
-      );
+      if (mountedRef.current) {
+        setProcessingIds((previous) =>
+          previous.filter((id) => id !== notificationId)
+        );
+      }
     }
   };
 
@@ -329,6 +312,8 @@ export default function NotificationsScreen({ navigation }) {
       setMarkingAll(true);
 
       await notificationService.markAllAsRead();
+
+      if (!mountedRef.current) return;
 
       setNotifications((previous) =>
         previous.map((item) => ({
@@ -348,7 +333,9 @@ export default function NotificationsScreen({ navigation }) {
       await loadNotifications();
 
     } finally {
-      setMarkingAll(false);
+      if (mountedRef.current) {
+        setMarkingAll(false);
+      }
     }
   };
 
@@ -374,7 +361,8 @@ export default function NotificationsScreen({ navigation }) {
 
     if (
       type.includes("presence") ||
-      type.includes("attendance")
+      type.includes("attendance") ||
+      type.includes("absence")
     ) {
       return CalendarCheck;
     }
@@ -520,7 +508,8 @@ export default function NotificationsScreen({ navigation }) {
             </Text>
 
             <Text className="mt-0.5 text-xs text-gray-500">
-              {unreadCount} non lue(s)
+              {unreadCount} non lue(s) ·{" "}
+              {connected ? "En ligne" : "Hors ligne"}
             </Text>
           </View>
         </View>

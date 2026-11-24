@@ -6,7 +6,7 @@ import pendingNotificationService from "./pendingNotificationService";
 let isProcessing = false;
 
 // ============================================================
-// VÉRIFIER QUE L'ESPACE PARENT EST ACTIF
+// VÉRIFICATION DE L'ESPACE PARENT
 // ============================================================
 
 function isParentSpaceActive() {
@@ -20,13 +20,14 @@ function isParentSpaceActive() {
     return false;
   }
 
-  const currentRoute = rootState.routes[rootState.index];
+  const currentRoute =
+    rootState.routes[rootState.index];
 
   return currentRoute?.name === "Parent";
 }
 
 // ============================================================
-// SERVICE DE NAVIGATION PUSH
+// SERVICE DE NAVIGATION
 // ============================================================
 
 const notificationNavigationService = {
@@ -35,7 +36,7 @@ const notificationNavigationService = {
       isProcessing ||
       !isParentSpaceActive()
     ) {
-      return;
+      return false;
     }
 
     isProcessing = true;
@@ -45,7 +46,7 @@ const notificationNavigationService = {
         await pendingNotificationService.getPending();
 
       if (!notification) {
-        return;
+        return false;
       }
 
       switch (notification.type) {
@@ -57,11 +58,13 @@ const notificationNavigationService = {
           navigationRef.navigate("Parent", {
             screen: "AnnouncementDetails",
             params: {
-              announcementId: notification.announcementId,
-              notificationId: notification.notificationId || null,
+              announcementId:
+                notification.announcementId,
+
+              notificationId:
+                notification.notificationId || null,
             },
           });
-
           break;
 
         // ----------------------------------------------------
@@ -76,15 +79,36 @@ const notificationNavigationService = {
               params: {
                 screen: "ConversationDetail",
                 params: {
-                  conversationId: notification.conversationId,
-                  notificationId: notification.notificationId || null,
+                  conversationId:
+                    notification.conversationId,
+
+                  notificationId:
+                    notification.notificationId || null,
                 },
               },
             },
           });
           break;
+
         // ----------------------------------------------------
-        // TYPE NON PRIS EN CHARGE
+        // ABSENCE
+        // ----------------------------------------------------
+
+        case "ABSENCE":
+          navigationRef.navigate("Parent", {
+            screen: "AttendanceJustification",
+            params: {
+              attendanceId:
+                notification.attendanceId,
+
+              notificationId:
+                notification.notificationId || null,
+            },
+          });
+          break;
+
+        // ----------------------------------------------------
+        // TYPE INCONNU
         // ----------------------------------------------------
 
         default:
@@ -93,18 +117,20 @@ const notificationNavigationService = {
             notification.type
           );
 
-          return;
+          return false;
       }
 
-      // La notification a été prise en charge par la navigation.
+      // La notification a été prise en charge.
       await pendingNotificationService.clear();
 
+      return true;
     } catch (error) {
       console.error(
-        "Erreur de navigation depuis une notification :",
+        "Erreur de navigation Push :",
         error
       );
 
+      return false;
     } finally {
       isProcessing = false;
     }

@@ -1,13 +1,16 @@
 
 import * as SecureStore from "expo-secure-store";
 
-const PENDING_NOTIFICATION_KEY = "pending_push_notification";
-const LAST_RESPONSE_ID_KEY = "last_push_response_id";
+const PENDING_NOTIFICATION_KEY =
+  "pending_push_notification";
+
+const LAST_RESPONSE_ID_KEY =
+  "last_push_response_id";
 
 let saveQueue = Promise.resolve();
 
 // ============================================================
-// NORMALISATION DU PAYLOAD PUSH
+// NORMALISATION DU PAYLOAD
 // ============================================================
 
 function normalizeNotification(data) {
@@ -15,7 +18,12 @@ function normalizeNotification(data) {
     return null;
   }
 
-  const type = String(data.type || "").toUpperCase();
+  const type = String(
+    data.type || data.category || ""
+  ).toUpperCase();
+
+  const notificationId =
+    data.notification_id || data.id || null;
 
   // ----------------------------------------------------------
   // ANNONCE
@@ -23,7 +31,6 @@ function normalizeNotification(data) {
 
   if (type === "ANNONCE") {
     const announcementId = data.annonce_id;
-    const notificationId = data.notification_id;
 
     if (!announcementId) {
       return null;
@@ -44,7 +51,6 @@ function normalizeNotification(data) {
 
   if (type === "MESSAGE") {
     const conversationId = data.conversation_id;
-    const notificationId = data.notification_id;
 
     if (!conversationId) {
       return null;
@@ -60,22 +66,32 @@ function normalizeNotification(data) {
   }
 
   // ----------------------------------------------------------
-  // CONVERSATION NON ATTRIBUÉE
+  // ABSENCE
   // ----------------------------------------------------------
 
-  // Cette notification concerne les responsables autorisés.
-  // Le parcours Parent ne doit pas ouvrir une conversation
-  // non attribuée dans l'espace parent.
-  if (type === "NEW_UNASSIGNED_CONVERSATION") {
-    console.warn(
-      "Notification de conversation non attribuée : parcours responsable non configuré."
-    );
+  if (type === "ABSENCE") {
+    const attendanceId =
+      data.attendance_id || data.target_id;
 
-    return null;
+    if (!attendanceId) {
+      console.warn(
+        "Notification ABSENCE sans attendance_id."
+      );
+
+      return null;
+    }
+
+    return {
+      type: "ABSENCE",
+      attendanceId: String(attendanceId),
+      notificationId: notificationId
+        ? String(notificationId)
+        : null,
+    };
   }
 
   console.warn(
-    "Type de notification Push inconnu :",
+    "Type de notification Push non pris en charge :",
     type
   );
 
@@ -87,13 +103,14 @@ function normalizeNotification(data) {
 // ============================================================
 
 const pendingNotificationService = {
-  // ----------------------------------------------------------
-  // ENREGISTRER UNE RÉPONSE À UN PUSH
-  // ----------------------------------------------------------
-
+  /**
+   * Enregistre une réponse à une notification.
+   */
   async saveResponse(response) {
     const operation = async () => {
-      const request = response?.notification?.request;
+      const request =
+        response?.notification?.request;
+
       const responseId = request?.identifier;
 
       const data = normalizeNotification(
@@ -104,7 +121,7 @@ const pendingNotificationService = {
         return false;
       }
 
-      // Éviter de traiter deux fois la même interaction Push.
+      // Éviter le double traitement du même clic.
       if (responseId) {
         const lastResponseId =
           await SecureStore.getItemAsync(
@@ -131,16 +148,18 @@ const pendingNotificationService = {
       return true;
     };
 
-    // Sérialiser les écritures pour éviter les collisions.
-    saveQueue = saveQueue.then(operation, operation);
+    // Sérialisation des écritures.
+    saveQueue = saveQueue.then(
+      operation,
+      operation
+    );
 
     return saveQueue;
   },
 
-  // ----------------------------------------------------------
-  // RÉCUPÉRER LA NOTIFICATION EN ATTENTE
-  // ----------------------------------------------------------
-
+  /**
+   * Récupère la notification en attente.
+   */
   async getPending() {
     const value = await SecureStore.getItemAsync(
       PENDING_NOTIFICATION_KEY
@@ -154,7 +173,7 @@ const pendingNotificationService = {
       return JSON.parse(value);
     } catch (error) {
       console.error(
-        "Notification Push en attente illisible :",
+        "Notification Push illisible :",
         error
       );
 
@@ -164,10 +183,9 @@ const pendingNotificationService = {
     }
   },
 
-  // ----------------------------------------------------------
-  // SUPPRIMER LA NOTIFICATION EN ATTENTE
-  // ----------------------------------------------------------
-
+  /**
+   * Supprime la notification en attente.
+   */
   async clear() {
     await SecureStore.deleteItemAsync(
       PENDING_NOTIFICATION_KEY

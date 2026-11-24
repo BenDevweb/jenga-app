@@ -2,6 +2,8 @@
 import React, { useEffect, useCallback } from "react";
 import "./global.css";
 
+import * as Notifications from "expo-notifications";
+
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -12,34 +14,30 @@ import expoPushService from "./src/services/expoPushService";
 import pendingNotificationService from "./src/services/pendingNotificationService";
 import notificationNavigationService from "./src/services/notificationNavigationService";
 
+import {
+  NotificationProvider,
+} from "./src/contexts/NotificationContext";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
+
 export default function App() {
-
-  // ----------------------------------------------------------
-  // TRAITEMENT D'UNE NOTIFICATION CLIQUEE
-  // ----------------------------------------------------------
-
   const handleNotificationResponse = useCallback(
     async (response) => {
-      try {
-        const saved =
-          await pendingNotificationService.saveResponse(response);
+      const saved =
+        await pendingNotificationService.saveResponse(response);
 
-        if (saved) {
-          await notificationNavigationService.processPendingNotification();
-        }
-      } catch (error) {
-        console.error(
-          "Erreur traitement réponse Push :",
-          error
-        );
+      if (saved) {
+        await notificationNavigationService.processPendingNotification();
       }
     },
     []
   );
-
-  // ----------------------------------------------------------
-  // INITIALISATION DES LISTENERS PUSH
-  // ----------------------------------------------------------
 
   useEffect(() => {
     const subscription =
@@ -47,28 +45,21 @@ export default function App() {
         handleNotificationResponse
       );
 
-    expoPushService
-      .getLastNotificationResponse()
-      .then((response) => {
+    expoPushService.getLastNotificationResponse()
+      .then(async (response) => {
         if (response) {
-          handleNotificationResponse(response);
+          await handleNotificationResponse(response);
         }
       })
       .catch((error) => {
-        console.error(
-          "Erreur récupération dernière notification :",
+        console.log(
+          "Erreur récupération dernière notification Push :",
           error
         );
       });
 
-    return () => {
-      subscription.remove();
-    };
+    return () => subscription.remove();
   }, [handleNotificationResponse]);
-
-  // ----------------------------------------------------------
-  // NAVIGATION PRETE
-  // ----------------------------------------------------------
 
   const handleNavigationReady = useCallback(() => {
     notificationNavigationService.processPendingNotification();
@@ -80,13 +71,15 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <NavigationContainer
-        ref={navigationRef}
-        onReady={handleNavigationReady}
-        onStateChange={handleNavigationStateChange}
-      >
-        <AuthNavigator />
-      </NavigationContainer>
+      <NotificationProvider>
+        <NavigationContainer
+          ref={navigationRef}
+          onReady={handleNavigationReady}
+          onStateChange={handleNavigationStateChange}
+        >
+          <AuthNavigator />
+        </NavigationContainer>
+      </NotificationProvider>
     </SafeAreaProvider>
   );
 }

@@ -8,7 +8,7 @@ if (!API_BASE_URL) {
   console.warn("EXPO_PUBLIC_API_URL n'est pas configurée.");
 }
 
-export const api = axios.create({
+const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 20000,
   headers: {
@@ -16,7 +16,7 @@ export const api = axios.create({
   },
 });
 
-// Routes qui ne doivent pas recevoir l'ancien access token.
+// Routes publiques : aucun ancien JWT ne doit être envoyé.
 const PUBLIC_ROUTES = [
   "/auth/login/",
 ];
@@ -31,18 +31,20 @@ api.interceptors.request.use(
       requestUrl.includes(route)
     );
 
-    // Ne jamais envoyer un ancien JWT pendant la connexion.
     if (isPublicRoute) {
       delete config.headers.Authorization;
     } else {
-      const accessToken = await SecureStore.getItemAsync("access_token");
+      const accessToken =
+        await SecureStore.getItemAsync("access_token");
 
       if (accessToken) {
         config.headers.Authorization = `Bearer ${accessToken}`;
+      } else {
+        delete config.headers.Authorization;
       }
     }
 
-    // Gestion des fichiers et des données JSON.
+    // Gestion des fichiers multipart.
     if (
       typeof FormData !== "undefined" &&
       config.data instanceof FormData
@@ -60,7 +62,7 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Centralisation des erreurs HTTP.
+// Gestion centralisée des erreurs HTTP.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -71,7 +73,10 @@ api.interceptors.response.use(
         error.response.data
       );
     } else {
-      console.error("Erreur réseau :", error.message);
+      console.error(
+        "Erreur réseau :",
+        error.message
+      );
     }
 
     return Promise.reject(error);
