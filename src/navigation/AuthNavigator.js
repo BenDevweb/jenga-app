@@ -14,6 +14,7 @@ import LoginScreen from "../screens/auth/LoginScreen";
 import ParentTabNavigator from "./ParentTabNavigator";
 
 import authService from "../services/authService";
+import parentService from "../services/parentService";
 
 const Stack = createNativeStackNavigator();
 
@@ -21,6 +22,7 @@ function SessionLoadingScreen() {
   return (
     <View className="flex-1 items-center justify-center bg-[#F5F7FB]">
       <ActivityIndicator size="large" color="#173B70" />
+
       <Text className="mt-4 text-sm text-gray-500">
         Vérification de votre session...
       </Text>
@@ -63,11 +65,16 @@ export default function AuthNavigator() {
   const [initialRoute, setInitialRoute] = useState("Welcome");
   const [startupError, setStartupError] = useState(false);
 
+  // ==========================================================
+  // RESTAURATION DE SESSION
+  // ==========================================================
+
   const restoreSession = useCallback(async () => {
     setCheckingSession(true);
     setStartupError(false);
 
     try {
+      // 1. Vérifier la présence des jetons locaux.
       const hasToken = await authService.isAuthenticated();
 
       if (!hasToken) {
@@ -75,15 +82,16 @@ export default function AuthNavigator() {
         return;
       }
 
-      const user = await authService.getMe();
+      // 2. Vérifier la validité du compte auprès de Django.
+      await authService.getMe();
 
-      if (user?.role === "parent") {
-        setInitialRoute("Parent");
-      } else {
-        // Compte valide, mais rôle non pris en charge
-        // par cette application mobile.
-        setInitialRoute("Welcome");
-      }
+      // 3. Vérifier l'accès réel au portail parent.
+      // Le backend vérifie le profil Parent et les élèves associés.
+      await parentService.getDashboard();
+
+      // 4. Accès autorisé.
+      // Le rôle professionnel de l'utilisateur n'intervient pas.
+      setInitialRoute("Parent");
 
     } catch (error) {
       const status = error.response?.status;
@@ -93,13 +101,20 @@ export default function AuthNavigator() {
         status || error.message
       );
 
-      if (status === 401 || status === 403) {
-        // Session rejetée par Django.
+      if (status === 401) {
+        // Jeton invalide ou session expirée.
         await authService.clearTokens();
         setInitialRoute("Welcome");
+
+      } else if (status === 403 || status === 404) {
+        // Compte authentifié, mais accès parent indisponible.
+        // On conserve les jetons : le compte professionnel
+        // reste valide et peut être utilisé ailleurs.
+        setInitialRoute("Welcome");
+
       } else {
         // Erreur réseau ou serveur indisponible.
-        // On conserve les tokens locaux.
+        // On conserve les jetons pour permettre une nouvelle tentative.
         setStartupError(true);
       }
 
@@ -108,14 +123,26 @@ export default function AuthNavigator() {
     }
   }, []);
 
+  // ==========================================================
+  // INITIALISATION
+  // ==========================================================
+
   useEffect(() => {
     restoreSession();
   }, [restoreSession]);
+
+  // ==========================================================
+  // CONTINUER SANS RESTAURER LA SESSION
+  // ==========================================================
 
   const continueWithoutRestoring = () => {
     setStartupError(false);
     setInitialRoute("Welcome");
   };
+
+  // ==========================================================
+  // AFFICHAGE
+  // ==========================================================
 
   if (checkingSession) {
     return <SessionLoadingScreen />;

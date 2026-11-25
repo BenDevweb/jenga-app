@@ -41,15 +41,11 @@ import parentService from "../../services/parentService";
 // ============================================================
 
 const PRIMARY = "#173B70";
-const GOLD = "#F4B942";
 
 // ============================================================
 // HELPERS
 // ============================================================
 
-/**
- * Récupère le nom complet d'un élève.
- */
 const getStudentName = (child) => {
   return (
     child?.full_name ||
@@ -67,9 +63,6 @@ const getStudentName = (child) => {
   );
 };
 
-/**
- * Récupère la classe d'un enfant.
- */
 const getClassName = (child) => {
   const classe = child?.classe || child?.class || {};
 
@@ -188,119 +181,93 @@ function SchoolItem({ school, onPress }) {
 
 export default function ProfileScreen({ navigation }) {
   const [parent, setParent] = useState(null);
-
-  // Etablissements récupérés depuis le dashboard parent
   const [schools, setSchools] = useState([]);
 
   const [schoolsLoading, setSchoolsLoading] = useState(true);
-
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // RECUPERATION DU PROFIL ET DES ETABLISSEMENTS
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const loadMyProfile = useCallback(async () => {
     try {
       setError(null);
 
-      // ======================================================
-      // 1. INFORMATIONS PERSONNELLES
+      // ------------------------------------------------------
+      // 1. INFORMATIONS DU COMPTE CONNECTE
       // GET /auth/me/
-      // ======================================================
+      // ------------------------------------------------------
 
+      // Ne surtout pas vérifier data.role === "parent".
+      // Le compte peut conserver un rôle professionnel.
+      // L'autorisation parent est contrôlée par le backend.
       const data = await authService.getMe();
-
-      if (data?.role !== "parent") {
-        throw new Error(
-          "Ce compte n'est pas autorisé à accéder au profil parent."
-        );
-      }
 
       setParent(data);
 
       console.log("PROFILE DATA :", data?.profile);
       console.log("PHOTO URL :", data?.profile?.photo);
 
-      // ======================================================
+      // ------------------------------------------------------
       // 2. INFORMATIONS SCOLAIRES
       // GET /parent/dashboard/
-      // ======================================================
+      // ------------------------------------------------------
 
-      try {
-        setSchoolsLoading(true);
+      setSchoolsLoading(true);
 
-        const dashboardData =
-          await parentService.getDashboard();
+      const dashboardData =
+        await parentService.getDashboard();
 
-        console.log(
-          "PARENT DASHBOARD DATA :",
-          dashboardData
+      console.log(
+        "PARENT DASHBOARD DATA :",
+        dashboardData
+      );
+
+      const children = Array.isArray(dashboardData?.children)
+        ? dashboardData.children
+        : [];
+
+      const schoolsMap = new Map();
+
+      children.forEach((child) => {
+        const school = child?.classe?.school;
+
+        if (!school?.name) {
+          return;
+        }
+
+        const schoolKey = String(
+          school.id ?? school.name.trim().toLowerCase()
         );
 
-        const children = Array.isArray(
-          dashboardData?.children
-        )
-          ? dashboardData.children
-          : [];
-
-        const schoolsMap = new Map();
-
-        children.forEach((child) => {
-          // Même chemin de données que dans les cartes
-          // du ParentDashboardScreen.
-          const school = child?.classe?.school;
-
-          if (!school?.name) {
-            return;
-          }
-
-          const schoolKey = String(
-            school.id ??
-              school.name.trim().toLowerCase()
-          );
-
-          if (!schoolsMap.has(schoolKey)) {
-            schoolsMap.set(schoolKey, {
-              id: school.id ?? schoolKey,
-              name: school.name,
-              code: school.code || null,
-              address: school.address || null,
-              children: [],
-            });
-          }
-
-          schoolsMap.get(schoolKey).children.push({
-            id: child.id,
-            name: getStudentName(child),
-            className: getClassName(child),
+        if (!schoolsMap.has(schoolKey)) {
+          schoolsMap.set(schoolKey, {
+            id: school.id ?? schoolKey,
+            name: school.name,
+            code: school.code || null,
+            address: school.address || null,
+            children: [],
           });
+        }
+
+        schoolsMap.get(schoolKey).children.push({
+          id: child.id,
+          name: getStudentName(child),
+          className: getClassName(child),
         });
+      });
 
-        const schoolsList = Array.from(
-          schoolsMap.values()
-        );
+      const schoolsList = Array.from(schoolsMap.values());
 
-        setSchools(schoolsList);
+      setSchools(schoolsList);
 
-        console.log(
-          "ÉTABLISSEMENTS RÉCUPÉRÉS :",
-          schoolsList
-        );
-
-      } catch (dashboardError) {
-        console.error(
-          "Erreur récupération dashboard parent :",
-          dashboardError.response?.data ||
-            dashboardError.message
-        );
-
-        setSchools([]);
-      } finally {
-        setSchoolsLoading(false);
-      }
+      console.log(
+        "ÉTABLISSEMENTS RÉCUPÉRÉS :",
+        schoolsList
+      );
 
     } catch (err) {
       console.error(
@@ -318,20 +285,21 @@ export default function ProfileScreen({ navigation }) {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setSchoolsLoading(false);
     }
   }, []);
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // CHARGEMENT INITIAL
-  // ----------------------------------------------------------
+  // ==========================================================
 
   useEffect(() => {
     loadMyProfile();
   }, [loadMyProfile]);
 
-  // ----------------------------------------------------------
-  // RECHARGER LE PROFIL AU RETOUR DE EDIT PROFILE
-  // ----------------------------------------------------------
+  // ==========================================================
+  // RECHARGER AU RETOUR SUR L'ECRAN
+  // ==========================================================
 
   useEffect(() => {
     const unsubscribe = navigation.addListener(
@@ -344,18 +312,18 @@ export default function ProfileScreen({ navigation }) {
     return unsubscribe;
   }, [navigation, loadMyProfile]);
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // ACTUALISATION MANUELLE
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const handleRefresh = () => {
     setRefreshing(true);
     loadMyProfile();
   };
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // INFORMATIONS PERSONNELLES
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const profile = parent?.profile || {};
   const parentInfo = parent?.parent || {};
@@ -384,9 +352,9 @@ export default function ProfileScreen({ navigation }) {
     profile.address ||
     "Non renseignée";
 
-  // ----------------------------------------------------------
-  // STATUT DYNAMIQUE DU COMPTE
-  // ----------------------------------------------------------
+  // ==========================================================
+  // STATUT DU COMPTE
+  // ==========================================================
 
   const accountStatus = parent?.is_active
     ? {
@@ -406,27 +374,25 @@ export default function ProfileScreen({ navigation }) {
 
   const StatusIcon = accountStatus.icon;
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // NAVIGATION
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const handleEditProfile = () => {
     navigation.navigate("EditProfile");
   };
 
   const handleSchoolPress = (school) => {
-    navigation.navigate("SchoolDetails", {
-      school,
-    });
+    navigation.navigate("SchoolDetails", { school });
   };
 
   const handleChildrenPress = () => {
     navigation.navigate("Enfants");
   };
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // DECONNEXION
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const handleLogout = () => {
     Alert.alert(
@@ -464,9 +430,9 @@ export default function ProfileScreen({ navigation }) {
     );
   };
 
-  // ----------------------------------------------------------
+  // ==========================================================
   // FONCTIONNALITES NON DISPONIBLES
-  // ----------------------------------------------------------
+  // ==========================================================
 
   const handleComingSoon = (feature) => {
     Alert.alert(
@@ -485,10 +451,7 @@ export default function ProfileScreen({ navigation }) {
         className="flex-1 items-center justify-center bg-[#F5F7FB]"
         edges={["top"]}
       >
-        <ActivityIndicator
-          size="large"
-          color={PRIMARY}
-        />
+        <ActivityIndicator size="large" color={PRIMARY} />
 
         <Text className="mt-3 text-sm text-gray-500">
           Chargement de votre profil...
@@ -571,11 +534,7 @@ export default function ProfileScreen({ navigation }) {
           <View className="absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/5" />
 
           <View className="flex-row items-center">
-
-            {/* PHOTO DE PROFIL */}
-
             <View className="h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-[#F4B942] bg-white">
-
               {profilePhoto ? (
                 <Image
                   source={{ uri: profilePhoto }}
@@ -589,15 +548,9 @@ export default function ProfileScreen({ navigation }) {
                   }}
                 />
               ) : (
-                <UserRound
-                  size={38}
-                  color={PRIMARY}
-                />
+                <UserRound size={38} color={PRIMARY} />
               )}
-
             </View>
-
-            {/* INFORMATIONS DU COMPTE */}
 
             <View className="ml-4 flex-1">
               <Text className="text-lg font-bold text-white">
@@ -607,8 +560,6 @@ export default function ProfileScreen({ navigation }) {
               <Text className="mt-1 text-sm text-blue-100">
                 Parent d'élève
               </Text>
-
-              {/* STATUT DYNAMIQUE */}
 
               <View
                 className="mt-3 self-start flex-row items-center rounded-full px-3 py-2"
@@ -637,16 +588,11 @@ export default function ProfileScreen({ navigation }) {
             </View>
           </View>
 
-          {/* BOUTON MODIFICATION */}
-
           <Pressable
             onPress={handleEditProfile}
             className="mt-5 flex-row items-center justify-center rounded-xl bg-white/10 py-3"
           >
-            <Pencil
-              size={16}
-              color="#FFFFFF"
-            />
+            <Pencil size={16} color="#FFFFFF" />
 
             <Text className="ml-2 text-sm font-semibold text-white">
               Modifier mon profil
@@ -657,9 +603,7 @@ export default function ProfileScreen({ navigation }) {
         {/* INFORMATIONS PERSONNELLES */}
 
         <View className="mx-5">
-
           <Section title="Informations personnelles">
-
             <ProfileItem
               icon={UserRound}
               title="Nom complet"
@@ -693,13 +637,11 @@ export default function ProfileScreen({ navigation }) {
               subtitle={address}
               onPress={handleEditProfile}
             />
-
           </Section>
 
           {/* ETABLISSEMENTS SCOLAIRES */}
 
           <Section title="Établissement scolaire">
-
             {schoolsLoading ? (
               <View className="items-center py-6">
                 <ActivityIndicator
@@ -722,18 +664,13 @@ export default function ProfileScreen({ navigation }) {
 
                   <SchoolItem
                     school={school}
-                    onPress={() =>
-                      handleSchoolPress(school)
-                    }
+                    onPress={() => handleSchoolPress(school)}
                   />
                 </View>
               ))
             ) : (
               <View className="items-center px-5 py-6">
-                <School
-                  size={30}
-                  color="#94A3B8"
-                />
+                <School size={30} color="#94A3B8" />
 
                 <Text className="mt-3 text-center text-sm font-semibold text-[#173B70]">
                   Aucun établissement renseigné
@@ -755,20 +692,16 @@ export default function ProfileScreen({ navigation }) {
               subtitle="Consulter les élèves associés à mon compte"
               onPress={handleChildrenPress}
             />
-
           </Section>
 
           {/* PARAMETRES DU COMPTE */}
 
           <Section title="Compte et paramètres">
-
             <ProfileItem
               icon={LockKeyhole}
               title="Sécurité et mot de passe"
               subtitle="Modifier votre mot de passe et protéger votre compte"
-              onPress={() =>
-                navigation.navigate("Security")
-              }
+              onPress={() => navigation.navigate("Security")}
             />
 
             <View className="mx-4 h-px bg-[#E5EAF1]" />
@@ -777,9 +710,7 @@ export default function ProfileScreen({ navigation }) {
               icon={Bell}
               title="Notifications"
               subtitle="Gérer vos préférences"
-              onPress={() =>
-                handleComingSoon("Notifications")
-              }
+              onPress={() => handleComingSoon("Notifications")}
             />
 
             <View className="mx-4 h-px bg-[#E5EAF1]" />
@@ -788,9 +719,7 @@ export default function ProfileScreen({ navigation }) {
               icon={Settings}
               title="Paramètres"
               subtitle="Notifications et préférences de l'application"
-              onPress={() =>
-                navigation.navigate("Settings")
-              }
+              onPress={() => navigation.navigate("Settings")}
             />
 
             <View className="mx-4 h-px bg-[#E5EAF1]" />
@@ -799,26 +728,19 @@ export default function ProfileScreen({ navigation }) {
               icon={ShieldCheck}
               title="Confidentialité"
               subtitle="Gérer vos données personnelles"
-              onPress={() =>
-                navigation.navigate("Privacy")
-              }
+              onPress={() => navigation.navigate("Privacy")}
             />
-
           </Section>
 
           {/* ASSISTANCE */}
 
           <Section title="Assistance">
-
             <ProfileItem
               icon={CircleHelp}
               title="Centre d'aide"
               subtitle="Questions fréquentes et assistance"
-              onPress={() =>
-                handleComingSoon("Centre d'aide")
-              }
+              onPress={() => handleComingSoon("Centre d'aide")}
             />
-
           </Section>
 
           {/* DECONNEXION */}
@@ -827,10 +749,7 @@ export default function ProfileScreen({ navigation }) {
             onPress={handleLogout}
             className="mb-5 flex-row items-center justify-center rounded-2xl border border-red-200 bg-white py-4"
           >
-            <LogOut
-              size={19}
-              color="#DC2626"
-            />
+            <LogOut size={19} color="#DC2626" />
 
             <Text className="ml-2 font-bold text-red-600">
               Se déconnecter
@@ -840,7 +759,6 @@ export default function ProfileScreen({ navigation }) {
           <Text className="text-center text-xs text-gray-400">
             JengaSchool · Ensemble, construisons l'avenir.
           </Text>
-
         </View>
       </ScrollView>
     </SafeAreaView>

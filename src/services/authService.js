@@ -27,16 +27,10 @@ const authService = {
       );
     }
 
-    // --------------------------------------------------------
-    // 1. Fermer une éventuelle ancienne connexion.
-    // --------------------------------------------------------
-
+    // 1. Fermer une ancienne connexion WebSocket.
     websocketService.disconnect();
 
-    // --------------------------------------------------------
-    // 2. Enregistrer les JWT.
-    // --------------------------------------------------------
-
+    // 2. Enregistrer les jetons JWT.
     await SecureStore.setItemAsync(
       ACCESS_TOKEN_KEY,
       access
@@ -47,13 +41,7 @@ const authService = {
       refresh
     );
 
-    // --------------------------------------------------------
-    // 3. Démarrer le WebSocket global.
-    // --------------------------------------------------------
-
-    // Une indisponibilité WebSocket ne doit pas empêcher
-    // l'utilisateur de se connecter à l'application.
-
+    // 3. Démarrer le WebSocket.
     try {
       await websocketService.connect();
 
@@ -67,12 +55,7 @@ const authService = {
       );
     }
 
-    // --------------------------------------------------------
-    // 4. Enregistrer l'appareil pour Expo Push.
-    // --------------------------------------------------------
-
-    // Une erreur Push ne doit jamais empêcher la connexion.
-
+    // 4. Enregistrer l'appareil Expo Push.
     try {
       const pushResult =
         await expoPushService.registerDevice();
@@ -88,10 +71,7 @@ const authService = {
       );
     }
 
-    // --------------------------------------------------------
     // 5. Retourner les informations de connexion.
-    // --------------------------------------------------------
-
     return {
       success: true,
       tokens: {
@@ -108,37 +88,21 @@ const authService = {
 
   async logout() {
     const refreshToken =
-      await SecureStore.getItemAsync(
-        REFRESH_TOKEN_KEY
-      );
+      await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
 
     let serverRevoked = false;
     let pushDeactivated = false;
 
-    // --------------------------------------------------------
     // 1. Fermer immédiatement le WebSocket.
-    // --------------------------------------------------------
-
-    // Cela empêche les notifications temps réel de continuer
-    // à arriver pendant la procédure de déconnexion.
-
     websocketService.disconnect();
 
     try {
-      // ------------------------------------------------------
       // 2. Désactiver l'appareil Expo Push.
-      // ------------------------------------------------------
-
-      // On conserve le JWT local pour permettre à Axios
-      // d'authentifier cette requête.
-
       try {
         const pushResult =
           await expoPushService.deactivateDevice();
 
-        pushDeactivated = Boolean(
-          pushResult?.success
-        );
+        pushDeactivated = Boolean(pushResult?.success);
 
         console.log(
           "Désactivation Expo Push :",
@@ -151,10 +115,7 @@ const authService = {
         );
       }
 
-      // ------------------------------------------------------
       // 3. Révoquer la session côté Django.
-      // ------------------------------------------------------
-
       if (refreshToken) {
         try {
           await api.post("/auth/logout/", {
@@ -170,14 +131,10 @@ const authService = {
         }
       }
     } finally {
-      // ------------------------------------------------------
-      // 4. Supprimer les JWT locaux.
-      // ------------------------------------------------------
-
+      // 4. Supprimer les jetons locaux.
       await authService.clearTokens();
 
-      // Sécurité supplémentaire : s'assurer que le WebSocket
-      // ne reste pas actif après le logout.
+      // 5. Garantir la fermeture du WebSocket.
       websocketService.disconnect();
     }
 
@@ -195,7 +152,6 @@ const authService = {
 
   async getMe() {
     const response = await api.get("/auth/me/");
-
     return response.data;
   },
 
@@ -204,12 +160,12 @@ const authService = {
   // ==========================================================
 
   async isAuthenticated() {
-    const accessToken =
-      await SecureStore.getItemAsync(
-        ACCESS_TOKEN_KEY
-      );
+    const [accessToken, refreshToken] = await Promise.all([
+      SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
+      SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
+    ]);
 
-    return Boolean(accessToken);
+    return Boolean(accessToken || refreshToken);
   },
 
   // ==========================================================
@@ -217,9 +173,15 @@ const authService = {
   // ==========================================================
 
   async getAccessToken() {
-    return SecureStore.getItemAsync(
-      ACCESS_TOKEN_KEY
-    );
+    return SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
+  },
+
+  // ==========================================================
+  // RÉCUPÉRATION DU TOKEN REFRESH
+  // ==========================================================
+
+  async getRefreshToken() {
+    return SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
   },
 
   // ==========================================================
@@ -227,13 +189,10 @@ const authService = {
   // ==========================================================
 
   async clearTokens() {
-    await SecureStore.deleteItemAsync(
-      ACCESS_TOKEN_KEY
-    );
-
-    await SecureStore.deleteItemAsync(
-      REFRESH_TOKEN_KEY
-    );
+    await Promise.all([
+      SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
+      SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    ]);
   },
 };
 
