@@ -26,9 +26,12 @@ import {
   Camera,
   Save,
   CalendarDays,
+  GraduationCap,
+  School,
 } from "lucide-react-native";
 
 import profileService from "../../services/profileService";
+import parentService from "../../services/parentService";
 
 // ============================================================
 // FORM FIELD
@@ -142,6 +145,13 @@ export default function EditProfileScreen({ navigation }) {
   const [currentPhoto, setCurrentPhoto] = useState(null);
 
   // ----------------------------------------------------------
+  // SCHOOL STATE
+  // ----------------------------------------------------------
+
+  const [schools, setSchools] = useState([]);
+  const [schoolsLoading, setSchoolsLoading] = useState(true);
+
+  // ----------------------------------------------------------
   // LOADING STATE
   // ----------------------------------------------------------
 
@@ -158,6 +168,57 @@ export default function EditProfileScreen({ navigation }) {
       [field]: value,
     }));
   };
+
+  // ----------------------------------------------------------
+  // FETCH SCHOOLS FROM PARENT DASHBOARD
+  // ----------------------------------------------------------
+
+  const fetchSchools = useCallback(async () => {
+    try {
+      setSchoolsLoading(true);
+
+      const dashboardResponse = await parentService.getDashboard();
+
+      const children = Array.isArray(dashboardResponse?.children)
+        ? dashboardResponse.children
+        : [];
+
+      const schoolsMap = new Map();
+
+      children.forEach((child) => {
+        // Même structure que celle utilisée dans les cartes
+        // des élèves du ParentDashboardScreen.
+        const school = child?.classe?.school;
+
+        if (!school?.name) {
+          return;
+        }
+
+        const schoolKey = String(
+          school.id ?? school.name.trim().toLowerCase()
+        );
+
+        if (!schoolsMap.has(schoolKey)) {
+          schoolsMap.set(schoolKey, {
+            id: school.id ?? schoolKey,
+            name: school.name,
+            code: school.code || null,
+          });
+        }
+      });
+
+      setSchools(Array.from(schoolsMap.values()));
+    } catch (error) {
+      console.log(
+        "Erreur récupération établissements :",
+        error.response?.data || error.message
+      );
+
+      setSchools([]);
+    } finally {
+      setSchoolsLoading(false);
+    }
+  }, []);
 
   // ----------------------------------------------------------
   // FETCH CURRENT USER PROFILE
@@ -207,6 +268,7 @@ export default function EditProfileScreen({ navigation }) {
         birthday:
           parent.birthday || "",
       });
+
     } catch (error) {
       console.log(
         "Erreur récupération profil :",
@@ -222,9 +284,14 @@ export default function EditProfileScreen({ navigation }) {
     }
   }, []);
 
+  // ----------------------------------------------------------
+  // INITIAL LOAD
+  // ----------------------------------------------------------
+
   useEffect(() => {
     fetchProfile();
-  }, [fetchProfile]);
+    fetchSchools();
+  }, [fetchProfile, fetchSchools]);
 
   // ----------------------------------------------------------
   // SELECT PROFILE PHOTO
@@ -284,26 +351,26 @@ export default function EditProfileScreen({ navigation }) {
   // ----------------------------------------------------------
 
   const appendPhotoToFormData = (formData, uri) => {
-  if (!uri) return;
+    if (!uri) return;
 
-  const filename = uri.split("/").pop() || "profile.jpg";
-  const extension = filename.split(".").pop()?.toLowerCase();
+    const filename = uri.split("/").pop() || "profile.jpg";
+    const extension = filename.split(".").pop()?.toLowerCase();
 
-  const mimeTypes = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    webp: "image/webp",
+    const mimeTypes = {
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp",
+    };
+
+    const type = mimeTypes[extension] || "image/jpeg";
+
+    formData.append("photo", {
+      uri,
+      name: filename,
+      type,
+    });
   };
-
-  const type = mimeTypes[extension] || "image/jpeg";
-
-  formData.append("photo", {
-    uri,
-    name: filename,
-    type,
-  });
-};
 
   // ----------------------------------------------------------
   // SAVE PROFILE
@@ -325,10 +392,6 @@ export default function EditProfileScreen({ navigation }) {
         "Informations manquantes",
         "Le prénom, le nom, le sexe et l'adresse sont obligatoires."
       );
-
-      console.log("PHOTO URI :", photoUri);
-      console.log("FORM DATA :", formData);
-      console.log("IS FORMDATA :", formData instanceof FormData);
 
       return;
     }
@@ -366,7 +429,6 @@ export default function EditProfileScreen({ navigation }) {
       }
 
       const response = await profileService.updateMyProfile(formData);
-      
 
       // Mettre à jour l'aperçu après succès
       if (response?.profile?.photo) {
@@ -535,6 +597,79 @@ export default function EditProfileScreen({ navigation }) {
                 </Text>
               </Pressable>
             )}
+          </View>
+
+          {/* SCHOOL INFORMATION */}
+
+          <View className="mx-5 mb-5 rounded-2xl border border-[#E5EAF1] bg-white p-5">
+            <View className="mb-4 flex-row items-center">
+              <View className="h-9 w-9 items-center justify-center rounded-lg bg-[#EFF4FC]">
+                <GraduationCap
+                  size={20}
+                  color="#173B70"
+                />
+              </View>
+
+              <View className="ml-3 flex-1">
+                <Text className="text-base font-bold text-[#173B70]">
+                  Établissement(s) scolaire(s)
+                </Text>
+
+                <Text className="text-xs text-gray-500">
+                  Établissements associés à vos enfants
+                </Text>
+              </View>
+            </View>
+
+            {schoolsLoading ? (
+              <View className="flex-row items-center py-3">
+                <ActivityIndicator
+                  size="small"
+                  color="#173B70"
+                />
+
+                <Text className="ml-3 text-sm text-gray-500">
+                  Chargement des établissements...
+                </Text>
+              </View>
+            ) : schools.length > 0 ? (
+              schools.map((school) => (
+                <View
+                  key={String(school.id)}
+                  className="mb-3 flex-row items-center rounded-xl border border-[#E5EAF1] bg-[#F8FAFD] p-4"
+                >
+                  <View className="h-10 w-10 items-center justify-center rounded-lg bg-[#EFF4FC]">
+                    <School
+                      size={20}
+                      color="#173B70"
+                    />
+                  </View>
+
+                  <View className="ml-3 flex-1">
+                    <Text className="text-sm font-bold text-[#182B49]">
+                      {school.name}
+                    </Text>
+
+                    {school.code ? (
+                      <Text className="mt-1 text-xs text-gray-500">
+                        Code : {school.code}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+            ) : (
+              <View className="rounded-xl bg-[#F8FAFD] p-4">
+                <Text className="text-sm text-gray-500">
+                  Aucun établissement scolaire associé à vos enfants n'a été trouvé.
+                </Text>
+              </View>
+            )}
+
+            <Text className="mt-1 text-xs leading-5 text-gray-400">
+              Ces informations proviennent automatiquement de vos enfants inscrits.
+              Elles ne sont pas modifiables depuis cet écran.
+            </Text>
           </View>
 
           {/* FORM */}

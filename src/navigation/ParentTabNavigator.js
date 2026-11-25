@@ -23,7 +23,7 @@ import {
 // ============================================================
 // ÉCRANS PARENT
 // ============================================================
-
+import EditProfileScreen from "../screens/parent/EditProfileScreen";
 import ParentDashboardScreen from "../screens/parent/ParentDashboardScreen";
 import MyChildrenScreen from "../screens/parent/MyChildrenScreen";
 import PresencesScreen from "../screens/parent/PresencesScreen";
@@ -204,6 +204,7 @@ function TabButton({
   );
 }
 
+
 // ============================================================
 // STACK PARENT
 // ============================================================
@@ -216,11 +217,19 @@ export default function ParentTabNavigator() {
         animation: "slide_from_right",
       }}
     >
+      {/* Navigation principale avec les onglets */}
       <Stack.Screen
         name="ParentTabs"
         component={ParentTabs}
       />
 
+      {/* Modification du profil parent */}
+      <Stack.Screen
+        name="EditProfile"
+        component={EditProfileScreen}
+      />
+
+      {/* Justification d'une absence */}
       <Stack.Screen
         name="AttendanceJustification"
         component={AttendanceJustificationScreen}

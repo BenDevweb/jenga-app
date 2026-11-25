@@ -44,44 +44,67 @@ const GOLD = "#F4B942";
 
 const getStudentName = (child) => {
   return (
-    child.full_name ||
-    child.fullName ||
+    child?.full_name ||
+    child?.fullName ||
     [
-      child.name,
-      child.surname,
-      child.given_name,
-    ].filter(Boolean).join(" ") ||
+      child?.name,
+      child?.surname,
+      child?.given_name,
+    ]
+      .filter(Boolean)
+      .join(" ") ||
     "Élève"
   );
 };
 
 const getClassName = (child) => {
-  const classe = child.classe || child.class || {};
+  const classe = child?.classe || child?.class || {};
 
   return (
-    classe.display_name ||
-    classe.label ||
-    classe.title ||
-    child.className ||
-    child.class_name ||
+    classe?.display_name ||
+    classe?.label ||
+    classe?.title ||
+    child?.className ||
+    child?.class_name ||
     "Classe non renseignée"
+  );
+};
+
+/**
+ * Récupère le nom de l'établissement scolaire.
+ *
+ * Structure recommandée par l'API Django :
+ * child.classe.school.name
+ *
+ * Les autres chemins permettent de rester compatible
+ * avec d'éventuelles anciennes réponses API.
+ */
+const getSchoolName = (child) => {
+  const classe = child?.classe || child?.class || {};
+
+  return (
+    classe?.school?.name ||
+    child?.school?.name ||
+    child?.school_name ||
+    child?.schoolName ||
+    "Établissement non renseigné"
   );
 };
 
 const getAttendance = (child) => {
   return (
-    child.attendance_summary ||
-    child.attendance ||
-    child.attendance_stats ||
+    child?.attendance_summary ||
+    child?.attendance ||
+    child?.attendance_stats ||
     {}
   );
 };
 
 const getPhoto = (child) => {
   return (
-    child.photo_url ||
-    child.photo ||
-    child.profile_photo ||
+    child?.photo_url ||
+    child?.photo ||
+    child?.profile_photo ||
     null
   );
 };
@@ -93,13 +116,20 @@ const getParentName = (parent, routeUser) => {
     [
       parent?.first_name,
       parent?.last_name,
-    ].filter(Boolean).join(" ") ||
+    ]
+      .filter(Boolean)
+      .join(" ") ||
     parent?.surname ||
     routeUser?.name ||
     routeUser?.full_name ||
     routeUser?.first_name ||
     "Parent"
   );
+};
+
+const getSafeNumber = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
 };
 
 // ======================================================
@@ -188,6 +218,8 @@ export default function ParentDashboardScreen({
   };
 
   const openAttendances = () => {
+    if (!selectedChild) return;
+
     navigation.navigate("Presences", {
       child: selectedChild,
     });
@@ -205,7 +237,7 @@ export default function ParentDashboardScreen({
       setUnreadCount(
         Math.max(
           0,
-          Number(response?.unread_count ?? 0)
+          getSafeNumber(response?.unread_count)
         )
       );
     } catch (err) {
@@ -234,7 +266,7 @@ export default function ParentDashboardScreen({
 
       const response = await parentService.getDashboard();
 
-      const receivedChildren = Array.isArray(response.children)
+      const receivedChildren = Array.isArray(response?.children)
         ? response.children
         : [];
 
@@ -325,12 +357,12 @@ export default function ParentDashboardScreen({
     ? getAttendance(selectedChild)
     : {};
 
-  const attendanceRate = Number(
-    attendance.attendance_rate ?? 0
+  const attendanceRate = getSafeNumber(
+    attendance?.attendance_rate
   );
 
-  const present = attendance.present ?? 0;
-  const absent = attendance.absent ?? 0;
+  const present = getSafeNumber(attendance?.present);
+  const absent = getSafeNumber(attendance?.absent);
 
   const totalChildren =
     dashboard?.children_count ?? children.length;
@@ -525,14 +557,19 @@ export default function ParentDashboardScreen({
                         {getClassName(child)}
                       </Text>
 
+                      {/* ÉTABLISSEMENT SCOLAIRE */}
+
                       <View className="mt-3 flex-row items-center">
                         <GraduationCap
                           size={15}
                           color={PRIMARY}
                         />
 
-                        <Text className="ml-2 text-xs text-slate-500">
-                          Complexe scolaire Jenga
+                        <Text
+                          className="ml-2 flex-1 text-xs text-slate-500"
+                          numberOfLines={1}
+                        >
+                          {getSchoolName(child)}
                         </Text>
                       </View>
 

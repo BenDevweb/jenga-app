@@ -34,6 +34,54 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import authService from "../../services/authService";
+import parentService from "../../services/parentService";
+
+// ============================================================
+// THEME
+// ============================================================
+
+const PRIMARY = "#173B70";
+const GOLD = "#F4B942";
+
+// ============================================================
+// HELPERS
+// ============================================================
+
+/**
+ * Récupère le nom complet d'un élève.
+ */
+const getStudentName = (child) => {
+  return (
+    child?.full_name ||
+    child?.fullName ||
+    [
+      child?.name,
+      child?.surname,
+      child?.given_name,
+      child?.first_name,
+      child?.last_name,
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+    "Élève"
+  );
+};
+
+/**
+ * Récupère la classe d'un enfant.
+ */
+const getClassName = (child) => {
+  const classe = child?.classe || child?.class || {};
+
+  return (
+    classe?.display_name ||
+    classe?.label ||
+    classe?.title ||
+    child?.class_name ||
+    child?.className ||
+    "Classe non renseignée"
+  );
+};
 
 // ============================================================
 // COMPOSANT : ELEMENT DE PROFIL
@@ -44,7 +92,7 @@ function ProfileItem({
   title,
   subtitle,
   onPress,
-  color = "#173B70",
+  color = PRIMARY,
 }) {
   return (
     <Pressable
@@ -91,48 +139,180 @@ function Section({ title, children }) {
 }
 
 // ============================================================
+// COMPOSANT : ETABLISSEMENT SCOLAIRE
+// ============================================================
+
+function SchoolItem({ school, onPress }) {
+  return (
+    <View>
+      <ProfileItem
+        icon={School}
+        title={school.name}
+        subtitle={
+          school.code
+            ? `Code : ${school.code}`
+            : school.address || "Établissement associé"
+        }
+        onPress={onPress}
+      />
+
+      {school.children?.length > 0 && (
+        <View className="mb-3 ml-[68px] mr-4 rounded-xl bg-[#F5F7FB] p-3">
+          <Text className="mb-2 text-xs font-bold text-[#173B70]">
+            Enfants inscrits
+          </Text>
+
+          {school.children.map((child, index) => (
+            <View
+              key={child.id ?? `${child.name}-${index}`}
+              className="mb-2 last:mb-0"
+            >
+              <Text className="text-xs font-semibold text-slate-700">
+                {child.name}
+              </Text>
+
+              <Text className="mt-1 text-[11px] text-slate-500">
+                {child.className}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ============================================================
 // ECRAN : PROFIL PARENT
 // ============================================================
 
 export default function ProfileScreen({ navigation }) {
   const [parent, setParent] = useState(null);
+
+  // Etablissements récupérés depuis le dashboard parent
+  const [schools, setSchools] = useState([]);
+
+  const [schoolsLoading, setSchoolsLoading] = useState(true);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
   // ----------------------------------------------------------
-  // RECUPERATION DU PROFIL CONNECTE
-  // GET /api/v1/auth/me/
+  // RECUPERATION DU PROFIL ET DES ETABLISSEMENTS
   // ----------------------------------------------------------
 
   const loadMyProfile = useCallback(async () => {
     try {
       setError(null);
 
+      // ======================================================
+      // 1. INFORMATIONS PERSONNELLES
+      // GET /auth/me/
+      // ======================================================
+
       const data = await authService.getMe();
 
-      if (data.role !== "parent") {
+      if (data?.role !== "parent") {
         throw new Error(
           "Ce compte n'est pas autorisé à accéder au profil parent."
         );
       }
 
-      console.log("PROFILE DATA :", data.profile);
-      console.log("PHOTO URL :", data.profile?.photo);
-
       setParent(data);
+
+      console.log("PROFILE DATA :", data?.profile);
+      console.log("PHOTO URL :", data?.profile?.photo);
+
+      // ======================================================
+      // 2. INFORMATIONS SCOLAIRES
+      // GET /parent/dashboard/
+      // ======================================================
+
+      try {
+        setSchoolsLoading(true);
+
+        const dashboardData =
+          await parentService.getDashboard();
+
+        console.log(
+          "PARENT DASHBOARD DATA :",
+          dashboardData
+        );
+
+        const children = Array.isArray(
+          dashboardData?.children
+        )
+          ? dashboardData.children
+          : [];
+
+        const schoolsMap = new Map();
+
+        children.forEach((child) => {
+          // Même chemin de données que dans les cartes
+          // du ParentDashboardScreen.
+          const school = child?.classe?.school;
+
+          if (!school?.name) {
+            return;
+          }
+
+          const schoolKey = String(
+            school.id ??
+              school.name.trim().toLowerCase()
+          );
+
+          if (!schoolsMap.has(schoolKey)) {
+            schoolsMap.set(schoolKey, {
+              id: school.id ?? schoolKey,
+              name: school.name,
+              code: school.code || null,
+              address: school.address || null,
+              children: [],
+            });
+          }
+
+          schoolsMap.get(schoolKey).children.push({
+            id: child.id,
+            name: getStudentName(child),
+            className: getClassName(child),
+          });
+        });
+
+        const schoolsList = Array.from(
+          schoolsMap.values()
+        );
+
+        setSchools(schoolsList);
+
+        console.log(
+          "ÉTABLISSEMENTS RÉCUPÉRÉS :",
+          schoolsList
+        );
+
+      } catch (dashboardError) {
+        console.error(
+          "Erreur récupération dashboard parent :",
+          dashboardError.response?.data ||
+            dashboardError.message
+        );
+
+        setSchools([]);
+      } finally {
+        setSchoolsLoading(false);
+      }
 
     } catch (err) {
       console.error(
         "Erreur récupération profil :",
-        err.response?.status || err.message
+        err.response?.data || err.message
       );
 
       setError(
         err.response?.data?.detail ||
-        err.response?.data?.error ||
-        err.message ||
-        "Impossible de récupérer votre profil."
+          err.response?.data?.error ||
+          err.message ||
+          "Impossible de récupérer votre profil."
       );
 
     } finally {
@@ -154,9 +334,12 @@ export default function ProfileScreen({ navigation }) {
   // ----------------------------------------------------------
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener("focus", () => {
-      loadMyProfile();
-    });
+    const unsubscribe = navigation.addListener(
+      "focus",
+      () => {
+        loadMyProfile();
+      }
+    );
 
     return unsubscribe;
   }, [navigation, loadMyProfile]);
@@ -191,9 +374,9 @@ export default function ProfileScreen({ navigation }) {
     parent?.phone_number ||
     "Non renseigné";
 
-  // Le modèle User partagé ne contient pas encore de champ email.
   const email =
     parent?.email ||
+    profile?.email ||
     "Non renseigné";
 
   const address =
@@ -229,6 +412,16 @@ export default function ProfileScreen({ navigation }) {
 
   const handleEditProfile = () => {
     navigation.navigate("EditProfile");
+  };
+
+  const handleSchoolPress = (school) => {
+    navigation.navigate("SchoolDetails", {
+      school,
+    });
+  };
+
+  const handleChildrenPress = () => {
+    navigation.navigate("Enfants");
   };
 
   // ----------------------------------------------------------
@@ -294,7 +487,7 @@ export default function ProfileScreen({ navigation }) {
       >
         <ActivityIndicator
           size="large"
-          color="#173B70"
+          color={PRIMARY}
         />
 
         <Text className="mt-3 text-sm text-gray-500">
@@ -353,7 +546,7 @@ export default function ProfileScreen({ navigation }) {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            colors={["#173B70"]}
+            colors={[PRIMARY]}
           />
         }
         contentContainerStyle={{
@@ -398,7 +591,7 @@ export default function ProfileScreen({ navigation }) {
               ) : (
                 <UserRound
                   size={38}
-                  color="#173B70"
+                  color={PRIMARY}
                 />
               )}
 
@@ -503,18 +696,56 @@ export default function ProfileScreen({ navigation }) {
 
           </Section>
 
-          {/* ETABLISSEMENT SCOLAIRE */}
+          {/* ETABLISSEMENTS SCOLAIRES */}
 
           <Section title="Établissement scolaire">
 
-            <ProfileItem
-              icon={School}
-              title="Établissement associé"
-              subtitle="Complexe Scolaire Jenga"
-              onPress={() =>
-                navigation.navigate("SchoolDetails")
-              }
-            />
+            {schoolsLoading ? (
+              <View className="items-center py-6">
+                <ActivityIndicator
+                  size="small"
+                  color={PRIMARY}
+                />
+
+                <Text className="mt-2 text-xs text-gray-500">
+                  Chargement des établissements...
+                </Text>
+              </View>
+            ) : schools.length > 0 ? (
+              schools.map((school, index) => (
+                <View
+                  key={school.id ?? `${school.name}-${index}`}
+                >
+                  {index > 0 && (
+                    <View className="mx-4 h-px bg-[#E5EAF1]" />
+                  )}
+
+                  <SchoolItem
+                    school={school}
+                    onPress={() =>
+                      handleSchoolPress(school)
+                    }
+                  />
+                </View>
+              ))
+            ) : (
+              <View className="items-center px-5 py-6">
+                <School
+                  size={30}
+                  color="#94A3B8"
+                />
+
+                <Text className="mt-3 text-center text-sm font-semibold text-[#173B70]">
+                  Aucun établissement renseigné
+                </Text>
+
+                <Text className="mt-2 text-center text-xs leading-5 text-gray-500">
+                  Les informations de l'établissement apparaîtront ici
+                  lorsque les données scolaires de vos enfants seront
+                  disponibles.
+                </Text>
+              </View>
+            )}
 
             <View className="mx-4 h-px bg-[#E5EAF1]" />
 
@@ -522,7 +753,7 @@ export default function ProfileScreen({ navigation }) {
               icon={FileText}
               title="Mes enfants inscrits"
               subtitle="Consulter les élèves associés à mon compte"
-                
+              onPress={handleChildrenPress}
             />
 
           </Section>
