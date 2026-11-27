@@ -1,4 +1,3 @@
-
 import api from "./api";
 import * as SecureStore from "expo-secure-store";
 
@@ -19,7 +18,7 @@ const authService = {
       password,
     });
 
-    const { access, refresh } = response.data;
+    const { access, refresh } = response.data || {};
 
     if (!access || !refresh) {
       throw new Error(
@@ -27,19 +26,24 @@ const authService = {
       );
     }
 
-    // 1. Fermer une ancienne connexion WebSocket.
+    // 1. Fermer une éventuelle ancienne connexion.
     websocketService.disconnect();
 
-    // 2. Enregistrer les jetons JWT.
-    await SecureStore.setItemAsync(
-      ACCESS_TOKEN_KEY,
-      access
-    );
+    // 2. Enregistrer les nouveaux JWT.
+    try {
+      await authService.clearTokens();
 
-    await SecureStore.setItemAsync(
-      REFRESH_TOKEN_KEY,
-      refresh
-    );
+      await Promise.all([
+        SecureStore.setItemAsync(ACCESS_TOKEN_KEY, access),
+        SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refresh),
+      ]);
+    } catch (error) {
+      await authService.clearTokens();
+
+      throw new Error(
+        "Impossible de sécuriser la session sur cet appareil."
+      );
+    }
 
     // 3. Démarrer le WebSocket.
     try {
@@ -83,6 +87,115 @@ const authService = {
   },
 
   // ==========================================================
+  // RESTAURATION DE SESSION
+  // ==========================================================
+
+  async restoreSession() {
+    try {
+      const [accessToken, refreshToken] = await Promise.all([
+        SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
+        SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
+      ]);
+
+      // Aucun JWT disponible.
+      if (!accessToken && !refreshToken) {
+        return {
+          success: false,
+          authenticated: false,
+          user: null,
+          message: "Aucune session enregistrée.",
+        };
+      }
+
+      // Le refresh interceptor de api.js doit renouveler
+      // automatiquement l'access token si nécessaire.
+
+      // 1. Vérifier la session auprès de Django.
+      const user = await authService.getMe();
+
+      // 2. Restaurer le WebSocket.
+      try {
+        await websocketService.connect();
+
+        console.log(
+          "WebSocket restauré après récupération de session."
+        );
+      } catch (error) {
+        console.warn(
+          "Session restaurée, mais WebSocket indisponible :",
+          error.message
+        );
+      }
+
+      // 3. Synchroniser l'appareil Expo Push.
+      try {
+        await expoPushService.registerDevice();
+
+        console.log(
+          "Appareil Push synchronisé après restauration."
+        );
+      } catch (error) {
+        console.warn(
+          "Session restaurée, mais synchronisation Push impossible :",
+          error.response?.data || error.message
+        );
+      }
+
+      return {
+        success: true,
+        authenticated: true,
+        user,
+      };
+
+    } catch (error) {
+      const status = error.response?.status;
+
+      console.error(
+        "Erreur restauration session :",
+        status,
+        error.response?.data || error.message
+      );
+
+      // 401 : le JWT est invalide ou la session a expiré.
+      // On peut alors supprimer les tokens locaux.
+      if (status === 401) {
+        await authService.clearTokens();
+        websocketService.disconnect();
+
+        return {
+          success: false,
+          authenticated: false,
+          user: null,
+          message: "Votre session a expiré. Veuillez vous reconnecter.",
+        };
+      }
+
+      // 403 : utilisateur authentifié, mais accès refusé.
+      // Ne surtout pas supprimer les JWT.
+      if (status === 403) {
+        return {
+          success: false,
+          authenticated: true,
+          user: null,
+          accessDenied: true,
+          message:
+            "Votre session existe, mais l'accès à cette ressource est refusé.",
+        };
+      }
+
+      // Erreur réseau, serveur indisponible ou autre erreur.
+      // On conserve les JWT pour permettre une nouvelle tentative.
+      return {
+        success: false,
+        authenticated: false,
+        user: null,
+        networkError: true,
+        message: "Impossible de vérifier la session. Réessayez.",
+      };
+    }
+  },
+
+  // ==========================================================
   // DÉCONNEXION
   // ==========================================================
 
@@ -108,6 +221,7 @@ const authService = {
           "Désactivation Expo Push :",
           pushResult?.message || "Traitement terminé."
         );
+
       } catch (error) {
         console.warn(
           "Impossible de désactiver le token Expo :",
@@ -123,6 +237,7 @@ const authService = {
           });
 
           serverRevoked = true;
+
         } catch (error) {
           console.warn(
             "La révocation serveur a échoué :",
@@ -130,8 +245,9 @@ const authService = {
           );
         }
       }
+
     } finally {
-      // 4. Supprimer les jetons locaux.
+      // 4. Supprimer les JWT locaux.
       await authService.clearTokens();
 
       // 5. Garantir la fermeture du WebSocket.
@@ -152,6 +268,7 @@ const authService = {
 
   async getMe() {
     const response = await api.get("/auth/me/");
+
     return response.data;
   },
 

@@ -8,12 +8,13 @@ import * as SecureStore from "expo-secure-store";
 
 import api from "./api";
 
-const PUSH_DEVICE_ID_KEY = "expo_push_device_id";
+const PUSH_TOKEN_KEY = "expo_push_token";
 
 const expoPushService = {
-  /**
-   * Prépare les permissions et récupère le token Expo.
-   */
+  // ==========================================================
+  // RÉCUPÉRATION DU TOKEN EXPO
+  // ==========================================================
+
   async getExpoPushToken() {
     if (!Device.isDevice) {
       throw new Error(
@@ -69,9 +70,10 @@ const expoPushService = {
     return tokenResponse.data;
   },
 
-  /**
-   * Enregistre l'appareil auprès du backend Django.
-   */
+  // ==========================================================
+  // ENREGISTREMENT DE L'APPAREIL
+  // ==========================================================
+
   async registerDevice() {
     try {
       const token = await this.getExpoPushToken();
@@ -93,9 +95,16 @@ const expoPushService = {
         );
       }
 
+      // Conserver le véritable token Expo.
       await SecureStore.setItemAsync(
-        PUSH_DEVICE_ID_KEY,
-        String(device.id)
+        PUSH_TOKEN_KEY,
+        token
+      );
+
+      // Supprimer l'ancienne clé qui contenait
+      // incorrectement la clé primaire Django.
+      await SecureStore.deleteItemAsync(
+        "expo_push_device_id"
       );
 
       console.log(
@@ -107,8 +116,9 @@ const expoPushService = {
         success: true,
         token,
         device,
-        message: response.data.message,
+        message: response.data?.detail,
       };
+
     } catch (error) {
       console.error(
         "Erreur enregistrement Expo Push :",
@@ -119,34 +129,37 @@ const expoPushService = {
     }
   },
 
-  /**
-   * Écoute les clics sur les notifications.
-   */
+  // ==========================================================
+  // ÉCOUTE DES NOTIFICATIONS
+  // ==========================================================
+
   addNotificationResponseListener(callback) {
     return Notifications.addNotificationResponseReceivedListener(
       callback
     );
   },
 
-  /**
-   * Récupère la dernière notification ayant ouvert l'application.
-   */
+  // ==========================================================
+  // DERNIÈRE NOTIFICATION REÇUE
+  // ==========================================================
+
   async getLastNotificationResponse() {
     return Notifications.getLastNotificationResponseAsync();
   },
 
-  /**
-   * Désactive l'appareil courant auprès de Django.
-   */
+  // ==========================================================
+  // DÉSACTIVATION DE L'APPAREIL
+  // ==========================================================
+
   async deactivateDevice() {
-    const deviceId = await SecureStore.getItemAsync(
-      PUSH_DEVICE_ID_KEY
+    const token = await SecureStore.getItemAsync(
+      PUSH_TOKEN_KEY
     );
 
-    if (!deviceId) {
+    if (!token) {
       return {
         success: true,
-        message: "Aucun appareil Push enregistré localement.",
+        message: "Aucun token Push enregistré localement.",
       };
     }
 
@@ -154,23 +167,27 @@ const expoPushService = {
       const response = await api.post(
         "/expo-tokens/deactivate/",
         {
-          device_id: deviceId,
+          token,
         }
       );
 
+      // Supprimer le token local uniquement après
+      // confirmation de la réponse du serveur.
       await SecureStore.deleteItemAsync(
-        PUSH_DEVICE_ID_KEY
+        PUSH_TOKEN_KEY
       );
 
       console.log(
         "Appareil Push désactivé :",
-        deviceId
+        response.data?.deactivated_count
       );
 
       return {
         success: true,
         data: response.data,
+        message: response.data?.detail,
       };
+
     } catch (error) {
       console.error(
         "Erreur de désactivation Push :",

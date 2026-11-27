@@ -1,4 +1,3 @@
-
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
 
@@ -37,7 +36,6 @@ const api = axios.create({
 
 // ============================================================
 // INSTANCE AXIOS POUR LE REFRESH
-// Aucun intercepteur métier : évite les boucles infinies.
 // ============================================================
 
 const refreshClient = axios.create({
@@ -48,7 +46,7 @@ const refreshClient = axios.create({
   },
 });
 
-// Une seule opération de refresh à la fois.
+// Mutualisation des renouvellements JWT.
 let refreshPromise = null;
 
 // ============================================================
@@ -98,10 +96,8 @@ const refreshAccessToken = async () => {
     throw error;
   }
 
-  // Construction de l'URL absolue.
-  // Exemple :
-  // API_BASE_URL = https://api.example.com/api/v1/
-  // URL refresh = https://api.example.com/api/token/refresh/
+  // Attention : REFRESH_PATH commence par "/".
+  // L'URL est donc résolue depuis la racine du domaine.
   const refreshUrl = new URL(
     REFRESH_PATH,
     API_BASE_URL
@@ -120,13 +116,13 @@ const refreshAccessToken = async () => {
     );
   }
 
-  // Enregistrer les nouveaux tokens avant de relancer
-  // les requêtes et de reconnecter le WebSocket.
+  // Sauvegarder les nouveaux JWT.
   await SecureStore.setItemAsync(
     ACCESS_TOKEN_KEY,
     newAccessToken
   );
 
+  // Rotation éventuelle du refresh token.
   if (newRefreshToken) {
     await SecureStore.setItemAsync(
       REFRESH_TOKEN_KEY,
@@ -134,8 +130,7 @@ const refreshAccessToken = async () => {
     );
   }
 
-  // Reconnexion WebSocket avec le nouveau JWT.
-  // Une déconnexion volontaire empêche cette reconnexion.
+  // Synchroniser le WebSocket avec le nouvel access token.
   try {
     await websocketService.refreshConnection();
   } catch (error) {
@@ -160,7 +155,7 @@ api.interceptors.request.use(
 
     const requestUrl = config.url || "";
 
-    // Les routes publiques ne reçoivent aucun ancien JWT.
+    // Ne jamais transmettre un ancien JWT à une route publique.
     if (isPublicRequest(requestUrl)) {
       delete config.headers.Authorization;
     } else {
@@ -169,7 +164,8 @@ api.interceptors.request.use(
       );
 
       if (accessToken) {
-        config.headers.Authorization = `Bearer ${accessToken}`;
+        config.headers.Authorization =
+          `Bearer ${accessToken}`;
       } else {
         delete config.headers.Authorization;
       }
@@ -203,21 +199,21 @@ api.interceptors.response.use(
     const status = error.response?.status;
 
     // ========================================================
-    // GESTION DU TOKEN EXPIRÉ
+    // RENOUVELLEMENT UNIQUEMENT SUR 401
     // ========================================================
 
-    if (
+    const shouldRefresh =
       status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
       !isPublicRequest(originalRequest.url || "") &&
-      !isRefreshRequest(originalRequest.url || "")
-    ) {
+      !isRefreshRequest(originalRequest.url || "");
+
+    if (shouldRefresh) {
       originalRequest._retry = true;
 
       try {
-        // Si un refresh est déjà en cours, attendre son résultat.
-        // Sinon, démarrer une nouvelle opération.
+        // Mutualiser les appels simultanés.
         if (!refreshPromise) {
           refreshPromise = refreshAccessToken().finally(() => {
             refreshPromise = null;
@@ -226,8 +222,9 @@ api.interceptors.response.use(
 
         const newAccessToken = await refreshPromise;
 
-        // Réinjecter explicitement le nouveau token.
-        originalRequest.headers = originalRequest.headers || {};
+        // Réinjecter le JWT renouvelé.
+        originalRequest.headers =
+          originalRequest.headers || {};
 
         originalRequest.headers.Authorization =
           `Bearer ${newAccessToken}`;
@@ -236,7 +233,8 @@ api.interceptors.response.use(
         return api(originalRequest);
 
       } catch (refreshError) {
-        const refreshStatus = refreshError.response?.status;
+        const refreshStatus =
+          refreshError.response?.status;
 
         const definitiveFailure =
           refreshStatus === 400 ||
@@ -246,12 +244,14 @@ api.interceptors.response.use(
         if (definitiveFailure) {
           await clearLocalTokens();
 
+          websocketService.disconnect();
+
           console.warn(
-            "Session expirée ou invalide. Reconnexion nécessaire."
+            "Session expirée ou refresh token invalide."
           );
         } else {
-          // Une erreur réseau ne signifie pas que le refresh
-          // token est invalide : conserver les tokens.
+          // Erreur réseau ou serveur indisponible :
+          // conserver les JWT pour une prochaine tentative.
           console.warn(
             "Renouvellement JWT temporairement indisponible :",
             refreshError.message
