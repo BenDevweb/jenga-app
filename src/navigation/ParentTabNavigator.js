@@ -1,4 +1,3 @@
-
 import React from "react";
 
 import {
@@ -23,13 +22,21 @@ import {
 // ============================================================
 // ÉCRANS PARENT
 // ============================================================
+
 import EditProfileScreen from "../screens/parent/EditProfileScreen";
 import ParentDashboardScreen from "../screens/parent/ParentDashboardScreen";
 import MyChildrenScreen from "../screens/parent/MyChildrenScreen";
+import StudentDetailsScreen from "../screens/parent/StudentDetailsScreen";
 import PresencesScreen from "../screens/parent/PresencesScreen";
 import AnnouncementsScreen from "../screens/parent/AnnouncementsScreen";
 import ProfileScreen from "../screens/parent/ProfileScreen";
 import AttendanceJustificationScreen from "../screens/parent/AttendanceJustificationScreen";
+
+// ============================================================
+// ÉCRAN NOTIFICATIONS
+// ============================================================
+
+import NotificationsScreen from "../shared/NotificationsScreen";
 
 // ============================================================
 // NAVIGATEUR MESSAGES
@@ -49,7 +56,7 @@ const Stack = createNativeStackNavigator();
 // ============================================================
 
 const COLORS = {
-  primary: "#2E7D32",
+  primary: "#173B70",
   inactive: "#9CA3AF",
   background: "#FFFFFF",
   activeBackground: "#E8F5E9",
@@ -83,20 +90,20 @@ function ParentTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
 
-        // Couleurs
+        // Couleurs des onglets
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.inactive,
 
         tabBarShowLabel: true,
 
-        // Labels
         tabBarLabelStyle: {
           fontSize: 10,
           fontWeight: "600",
           marginTop: 2,
         },
 
-        // Barre adaptative Android / iOS
+        
+        // Style général de la barre
         tabBarStyle: {
           height: 58 + bottomInset,
           paddingTop: 7,
@@ -107,7 +114,7 @@ function ParentTabs() {
           elevation: 10,
         },
 
-        // Icônes
+        // Icônes des onglets
         tabBarIcon: ({ focused, color, size }) => {
           const Icon = TAB_ICONS[route.name];
 
@@ -121,89 +128,46 @@ function ParentTabs() {
             />
           );
         },
-
-        // Suppression de l'effet bleu natif Android
-        tabBarButton: (props) => {
-          const { children, style, onPress, onLongPress, accessibilityState, accessibilityLabel, testID } = props;
-
-          return (
-            <React.Fragment>
-              {/*
-                Le bouton natif de React Navigation
-                conserve son comportement d'accessibilité.
-              */}
-              <TabButton
-                style={style}
-                onPress={onPress}
-                onLongPress={onLongPress}
-                accessibilityState={accessibilityState}
-                accessibilityLabel={accessibilityLabel}
-                testID={testID}
-              >
-                {children}
-              </TabButton>
-            </React.Fragment>
-          );
-        },
-
       })}
     >
-      <Tab.Screen name="Accueil" component={ParentDashboardScreen} />
-      <Tab.Screen name="Enfants" component={MyChildrenScreen} />
-      <Tab.Screen name="Presences" component={PresencesScreen} />
-      <Tab.Screen name="Messages" component={MessageTabNavigator} />
-      <Tab.Screen name="Annonces" component={AnnouncementsScreen} />
-      <Tab.Screen name="Profil" component={ProfileScreen} />
+      {/* Accueil */}
+      <Tab.Screen
+        name="Accueil"
+        component={ParentDashboardScreen}
+      />
 
+      {/* Enfants */}
+      <Tab.Screen
+        name="Enfants"
+        component={MyChildrenScreen}
+      />
+
+      {/* Présences */}
+      <Tab.Screen
+        name="Presences"
+        component={PresencesScreen}
+      />
+
+      {/* Messages */}
+      <Tab.Screen
+        name="Messages"
+        component={MessageTabNavigator}
+      />
+
+      {/* Annonces */}
+      <Tab.Screen
+        name="Annonces"
+        component={AnnouncementsScreen}
+      />
+
+      {/* Profil */}
+      <Tab.Screen
+        name="Profil"
+        component={ProfileScreen}
+      />
     </Tab.Navigator>
   );
 }
-
-// ============================================================
-// BOUTON PERSONNALISÉ
-// ============================================================
-
-import {
-  Pressable,
-} from "react-native";
-
-function TabButton({
-  children,
-  style,
-  onPress,
-  onLongPress,
-  accessibilityState,
-  accessibilityLabel,
-  testID,
-}) {
-  const focused = accessibilityState?.selected;
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
-      accessibilityRole="button"
-      accessibilityState={accessibilityState}
-      accessibilityLabel={accessibilityLabel}
-      testID={testID}
-      android_ripple={{
-        color: "rgba(46, 125, 50, 0.12)",
-        borderless: false,
-      }}
-      style={[
-        style,
-        {
-          backgroundColor: focused
-            ? COLORS.activeBackground
-            : "transparent",
-        },
-      ]}
-    >
-      {children}
-    </Pressable>
-  );
-}
-
 
 // ============================================================
 // STACK PARENT
@@ -221,6 +185,18 @@ export default function ParentTabNavigator() {
       <Stack.Screen
         name="ParentTabs"
         component={ParentTabs}
+      />
+
+      {/* Notifications */}
+      <Stack.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+      />
+
+      {/* Fiche détaillée d'un élève */}
+      <Stack.Screen
+        name="StudentDetails"
+        component={StudentDetailsScreen}
       />
 
       {/* Modification du profil parent */}

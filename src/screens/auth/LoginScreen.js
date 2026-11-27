@@ -54,50 +54,53 @@ export default function LoginScreen({ navigation }) {
     try {
       setLoading(true);
 
-      // Appel du service d'authentification
+      // 1. Authentification et sauvegarde des JWT.
       const result = await authService.login(
         phone.trim(),
         password
       );
 
-      // Récupération des informations utilisateur
-      const user = result?.data?.user;
+      if (!result?.success) {
+        throw new Error("La connexion a échoué.");
+      }
 
-      if (!user || !user.role) {
+      // 2. Récupérer le profil réel depuis Django.
+      const user = await authService.getMe();
+
+      if (!user || !user.id || !user.role) {
         throw new Error(
-          "Les informations utilisateur sont absentes de la réponse du serveur."
+          "Les informations utilisateur sont absentes."
         );
       }
 
-      // Ne jamais afficher les tokens JWT dans les logs
       console.log("Connexion réussie :", {
         userId: user.id,
         role: user.role,
+        hasParentAccess: user.has_parent_access,
       });
 
-      // =================================================
-      // REDIRECTION SELON LE RÔLE
-      // =================================================
-
-      switch (user.role) {
-        case "parent":
-          navigation.replace("Parent", {
-            screen: "ParentTabs",
+      // 3. Vérifier l'accès au portail Parent.
+      // Ne pas utiliser user.role === "parent".
+      if (user.has_parent_access === true) {
+        navigation.replace("Parent", {
+          screen: "ParentTabs",
+          params: {
+            screen: "Accueil",
             params: {
-              screen: "Accueil",
-              params: {
-                user: user,
-              },
+              user,
             },
-          });
-          break;
+          },
+        });
 
-        default:
-          setError(
-            `L'espace correspondant au rôle "${user.role}" n'est pas encore configuré.`
-          );
-          break;
+        return;
       }
+
+      // 4. Aucun accès Parent.
+      // L'espace professionnel sera traité par le navigateur
+      // correspondant à son rôle.
+      setError(
+        `Connexion réussie, mais l'espace professionnel "${user.role}" n'est pas encore configuré.`
+      );
 
     } catch (err) {
       console.error(
@@ -136,7 +139,6 @@ export default function LoginScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-
           {/* EN-TÊTE */}
           <View className="pt-4">
             <Pressable
@@ -158,15 +160,13 @@ export default function LoginScreen({ navigation }) {
             </Text>
 
             <Text className="mt-3 text-center text-base leading-6 text-gray-500">
-              Connectez-vous à votre espace parent pour suivre
+              Connectez-vous à votre espace pour suivre
               la scolarité de votre enfant.
             </Text>
           </View>
 
           {/* FORMULAIRE */}
           <View className="mt-10">
-
-            {/* NUMÉRO DE TÉLÉPHONE */}
             <Text className="mb-2 text-sm font-bold text-[#173B70]">
               Numéro de téléphone
             </Text>
@@ -190,7 +190,6 @@ export default function LoginScreen({ navigation }) {
               />
             </View>
 
-            {/* MOT DE PASSE */}
             <Text className="mb-2 mt-6 text-sm font-bold text-[#173B70]">
               Mot de passe
             </Text>
@@ -237,7 +236,7 @@ export default function LoginScreen({ navigation }) {
               </Text>
             </Pressable>
 
-            {/* MESSAGE D'ERREUR */}
+            {/* ERREUR */}
             {error ? (
               <View className="mt-5 rounded-xl bg-red-50 p-3">
                 <Text className="text-sm text-red-600">
@@ -246,7 +245,7 @@ export default function LoginScreen({ navigation }) {
               </View>
             ) : null}
 
-            {/* BOUTON CONNEXION */}
+            {/* CONNEXION */}
             <Pressable
               onPress={handleLogin}
               disabled={loading}
@@ -267,7 +266,6 @@ export default function LoginScreen({ navigation }) {
                 </>
               )}
             </Pressable>
-
           </View>
 
           {/* PIED DE PAGE */}
@@ -281,7 +279,6 @@ export default function LoginScreen({ navigation }) {
               JengaSchool · L'éducation, notre priorité
             </Text>
           </View>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

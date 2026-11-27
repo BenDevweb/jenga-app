@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState, useCallback } from "react";
+
 import {
   View,
   Text,
@@ -14,9 +15,12 @@ import LoginScreen from "../screens/auth/LoginScreen";
 import ParentTabNavigator from "./ParentTabNavigator";
 
 import authService from "../services/authService";
-import parentService from "../services/parentService";
 
 const Stack = createNativeStackNavigator();
+
+// ==========================================================
+// ÉCRAN DE CHARGEMENT
+// ==========================================================
 
 function SessionLoadingScreen() {
   return (
@@ -29,6 +33,10 @@ function SessionLoadingScreen() {
     </View>
   );
 }
+
+// ==========================================================
+// ÉCRAN D'ERREUR
+// ==========================================================
 
 function SessionErrorScreen({ onRetry, onContinue }) {
   return (
@@ -60,21 +68,39 @@ function SessionErrorScreen({ onRetry, onContinue }) {
   );
 }
 
+// ==========================================================
+// AUTH NAVIGATOR
+// ==========================================================
+
 export default function AuthNavigator() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [initialRoute, setInitialRoute] = useState("Welcome");
   const [startupError, setStartupError] = useState(false);
 
-  // ==========================================================
+  // ========================================================
+  // DÉTERMINER LA DESTINATION UTILISATEUR
+  // ========================================================
+
+  const resolveUserRoute = useCallback((user) => {
+    if (user?.has_parent_access === true) {
+      return "Parent";
+    }
+
+    // Les espaces professionnels seront ajoutés ici.
+    // Le rôle professionnel reste indépendant de l'accès Parent.
+    return "Welcome";
+  }, []);
+
+  // ========================================================
   // RESTAURATION DE SESSION
-  // ==========================================================
+  // ========================================================
 
   const restoreSession = useCallback(async () => {
     setCheckingSession(true);
     setStartupError(false);
 
     try {
-      // 1. Vérifier la présence des jetons locaux.
+      // 1. Vérifier la présence des tokens.
       const hasToken = await authService.isAuthenticated();
 
       if (!hasToken) {
@@ -82,67 +108,78 @@ export default function AuthNavigator() {
         return;
       }
 
-      // 2. Vérifier la validité du compte auprès de Django.
-      await authService.getMe();
+      // 2. Récupérer le profil connecté.
+      const user = await authService.getMe();
 
-      // 3. Vérifier l'accès réel au portail parent.
-      // Le backend vérifie le profil Parent et les élèves associés.
-      await parentService.getDashboard();
+      if (!user || !user.id) {
+        throw new Error(
+          "Le serveur n'a pas retourné un profil utilisateur valide."
+        );
+      }
 
-      // 4. Accès autorisé.
-      // Le rôle professionnel de l'utilisateur n'intervient pas.
-      setInitialRoute("Parent");
+      // 3. Déterminer la destination.
+      const destination = resolveUserRoute(user);
+
+      console.log("Session restaurée :", {
+        userId: user.id,
+        role: user.role,
+        hasParentAccess: user.has_parent_access,
+        destination,
+      });
+
+      setInitialRoute(destination);
 
     } catch (error) {
       const status = error.response?.status;
 
       console.error(
         "Erreur restauration session :",
-        status || error.message
+        status || error.message,
+        error.response?.data || ""
       );
 
       if (status === 401) {
-        // Jeton invalide ou session expirée.
+        // JWT invalide ou session expirée.
         await authService.clearTokens();
+
         setInitialRoute("Welcome");
 
-      } else if (status === 403 || status === 404) {
-        // Compte authentifié, mais accès parent indisponible.
-        // On conserve les jetons : le compte professionnel
-        // reste valide et peut être utilisé ailleurs.
+      } else if (status === 403) {
+        // Un 403 ne signifie pas que le JWT est expiré.
+        // On conserve les tokens.
         setInitialRoute("Welcome");
 
       } else {
         // Erreur réseau ou serveur indisponible.
-        // On conserve les jetons pour permettre une nouvelle tentative.
+        // Les tokens sont conservés.
         setStartupError(true);
       }
 
     } finally {
       setCheckingSession(false);
     }
-  }, []);
+  }, [resolveUserRoute]);
 
-  // ==========================================================
+  // ========================================================
   // INITIALISATION
-  // ==========================================================
+  // ========================================================
 
   useEffect(() => {
     restoreSession();
   }, [restoreSession]);
 
-  // ==========================================================
-  // CONTINUER SANS RESTAURER LA SESSION
-  // ==========================================================
+  // ========================================================
+  // CONTINUER VERS L'ACCUEIL
+  // ========================================================
 
-  const continueWithoutRestoring = () => {
+  const continueWithoutRestoring = async () => {
     setStartupError(false);
     setInitialRoute("Welcome");
   };
 
-  // ==========================================================
+  // ========================================================
   // AFFICHAGE
-  // ==========================================================
+  // ========================================================
 
   if (checkingSession) {
     return <SessionLoadingScreen />;
@@ -159,15 +196,27 @@ export default function AuthNavigator() {
 
   return (
     <Stack.Navigator
+      key={initialRoute}
       initialRouteName={initialRoute}
       screenOptions={{
         headerShown: false,
         animation: "slide_from_right",
       }}
     >
-      <Stack.Screen name="Welcome" component={WelcomeScreen} />
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Parent" component={ParentTabNavigator} />
+      <Stack.Screen
+        name="Welcome"
+        component={WelcomeScreen}
+      />
+
+      <Stack.Screen
+        name="Login"
+        component={LoginScreen}
+      />
+
+      <Stack.Screen
+        name="Parent"
+        component={ParentTabNavigator}
+      />
     </Stack.Navigator>
   );
 }

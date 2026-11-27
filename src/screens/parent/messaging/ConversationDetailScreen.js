@@ -56,6 +56,10 @@ const STATUS_LABELS = {
   closed: "Clôturée",
 };
 
+// ============================================================
+// UTILITAIRES
+// ============================================================
+
 const formatTime = (value) => {
   if (!value) return "";
 
@@ -69,20 +73,6 @@ const formatTime = (value) => {
   });
 };
 
-const formatDate = (value) => {
-  if (!value) return "";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "";
-
-  return date.toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-};
-
 const getStudentName = (conversation) => {
   if (!conversation) return "Votre enfant";
 
@@ -90,10 +80,7 @@ const getStudentName = (conversation) => {
     return conversation.student_details.full_name;
   }
 
-  return (
-    conversation.student_name ||
-    "Votre enfant"
-  );
+  return conversation.student_name || "Votre enfant";
 };
 
 const getResponsibleName = (conversation) => {
@@ -114,56 +101,81 @@ const getSenderName = (message) => {
   );
 };
 
+// ============================================================
+// IDENTIFICATION DE L'EXPÉDITEUR
+// ============================================================
+
 /**
- * La conversation est privée entre un parent et un responsable.
- * Le rôle du sender permet de distinguer les deux côtés.
+ * Dans l'espace Parent, on identifie le parent par son
+ * identifiant User et non par son rôle professionnel.
  *
- * Le backend doit exposer sender_details.role
- * dans MessageSerializer.
+ * Un même utilisateur peut être ADMIN et Parent.
+ * Dans ce cas, sender_details.role peut retourner "admin".
+ *
+ * Le backend doit exposer :
+ *
+ * conversation.parent_details.user_id
+ * message.sender_details.id
  */
+
 const isMyMessage = (message, conversation) => {
+  if (!message || !conversation) {
+    return false;
+  }
+
+  // Identifiant du compte User ayant envoyé le message.
+  const senderId =
+    message.sender_details?.id ??
+    (typeof message.sender === "object"
+      ? message.sender?.id
+      : message.sender);
+
+  // Identifiant User du parent propriétaire de la conversation.
+  const parentUserId =
+    conversation.parent_details?.user_id ??
+    conversation.parent_details?.user?.id;
+
+  // PRIORITÉ ABSOLUE : comparaison des identifiants.
+  if (
+    senderId !== null &&
+    senderId !== undefined &&
+    parentUserId !== null &&
+    parentUserId !== undefined
+  ) {
+    return String(senderId) === String(parentUserId);
+  }
+
+  // Compatibilité avec les anciennes réponses API
+  // qui ne fournissent pas encore parent_details.user_id.
   const role = String(
     message.sender_details?.role || ""
   ).toLowerCase();
 
-  if (role === "parent") return true;
-
-  if (
-    role === "responsable" ||
-    role === "directeur" ||
-    role === "directeur_etudes" ||
-    role === "directeur_general"
-  ) {
-    return false;
-  }
-
-  const senderId =
-    typeof message.sender === "object"
-      ? message.sender?.id
-      : message.sender;
-
-  const parentUserId =
-    conversation?.parent_details?.user_id ||
-    conversation?.parent_details?.user?.id;
-
-  if (
-    senderId != null &&
-    parentUserId != null
-  ) {
-    return String(senderId) === String(parentUserId);
+  if (!parentUserId && role === "parent") {
+    return true;
   }
 
   return false;
 };
 
+// ============================================================
+// GESTION DES ERREURS
+// ============================================================
+
 const getErrorMessage = (error) => {
   const data = error?.response?.data;
 
-  if (typeof data === "string") return data;
+  if (typeof data === "string") {
+    return data;
+  }
 
-  if (data?.detail) return data.detail;
+  if (data?.detail) {
+    return data.detail;
+  }
 
-  if (data?.message) return data.message;
+  if (data?.message) {
+    return data.message;
+  }
 
   if (data && typeof data === "object") {
     const firstError = Object.values(data)[0];
@@ -182,6 +194,10 @@ const getErrorMessage = (error) => {
     "Une erreur est survenue. Veuillez réessayer."
   );
 };
+
+// ============================================================
+// COMPOSANT PRINCIPAL
+// ============================================================
 
 export default function ConversationDetailScreen({
   navigation,
@@ -207,8 +223,6 @@ export default function ConversationDetailScreen({
 
   const flatListRef = useRef(null);
 
-  // Empêche de marquer plusieurs fois la même notification
-  // pendant que cet écran reste monté.
   const readNotificationIdRef = useRef(null);
 
   const isClosed =
@@ -216,7 +230,7 @@ export default function ConversationDetailScreen({
     conversation?.status === "closed";
 
   // ============================================================
-  // MARQUER LA NOTIFICATION PUSH COMME LUE
+  // MARQUER LA NOTIFICATION COMME LUE
   // ============================================================
 
   const markNotificationAsRead = useCallback(async () => {
@@ -235,7 +249,6 @@ export default function ConversationDetailScreen({
         currentNotificationId
       );
 
-      // On mémorise uniquement après confirmation du serveur.
       readNotificationIdRef.current =
         currentNotificationId;
 
@@ -245,11 +258,63 @@ export default function ConversationDetailScreen({
       );
     } catch (error) {
       console.error(
-        "Erreur lors du marquage de la notification comme lue :",
+        "Erreur lors du marquage de la notification :",
         error?.response?.data || error
       );
     }
   }, [notificationId]);
+
+  // ============================================================
+  // CHARGER LA CONVERSATION
+  // ============================================================
+
+  const loadConversation = useCallback(async () => {
+    if (!conversationId) return;
+
+    // Si une conversation complète est déjà fournie,
+    // on l'utilise immédiatement.
+    if (
+      initialConversation &&
+      String(initialConversation.id) === String(conversationId)
+    ) {
+      setConversation(initialConversation);
+      return;
+    }
+
+    try {
+      const conversations =
+        await conversationService.getConversations();
+
+      const found = conversations.find(
+        (item) =>
+          String(item.id) === String(conversationId)
+      );
+
+      if (found) {
+        setConversation(found);
+      } else {
+        setConversation(null);
+
+        console.warn(
+          "Conversation introuvable dans la liste accessible."
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Erreur chargement conversation :",
+        error?.response?.data || error
+      );
+
+      // Ne pas conserver une ancienne conversation
+      // si le serveur refuse l'accès à la nouvelle.
+      setConversation(null);
+
+      Alert.alert(
+        "Conversation inaccessible",
+        getErrorMessage(error)
+      );
+    }
+  }, [conversationId, initialConversation]);
 
   // ============================================================
   // CHARGER LES MESSAGES
@@ -257,7 +322,11 @@ export default function ConversationDetailScreen({
 
   const loadMessages = useCallback(
     async (showLoader = true) => {
-      if (!conversationId) return;
+      if (!conversationId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
 
       try {
         if (showLoader) {
@@ -267,11 +336,11 @@ export default function ConversationDetailScreen({
         const result =
           await messageService.getMessages(conversationId);
 
-        setMessages(
-          Array.isArray(result)
-            ? result
-            : result?.results || []
-        );
+        const messagesList = Array.isArray(result)
+          ? result
+          : result?.results || [];
+
+        setMessages(messagesList);
       } catch (error) {
         console.error(
           "Erreur chargement messages :",
@@ -291,44 +360,28 @@ export default function ConversationDetailScreen({
   );
 
   // ============================================================
-  // CHARGER LA CONVERSATION
-  // ============================================================
-
-  const loadConversation = useCallback(async () => {
-    if (initialConversation) {
-      setConversation(initialConversation);
-      return;
-    }
-
-    try {
-      const conversations =
-        await conversationService.getConversations();
-
-      const found = conversations.find(
-        (item) =>
-          String(item.id) === String(conversationId)
-      );
-
-      if (found) {
-        setConversation(found);
-      }
-    } catch (error) {
-      console.error(
-        "Erreur chargement conversation :",
-        error?.response?.data || error
-      );
-    }
-  }, [conversationId, initialConversation]);
-
-  // ============================================================
-  // INITIALISATION À CHAQUE OUVERTURE DE L'ÉCRAN
+  // INITIALISATION À CHAQUE OUVERTURE
   // ============================================================
 
   useFocusEffect(
     useCallback(() => {
-      loadConversation();
-      loadMessages(true);
-      markNotificationAsRead();
+      let isActive = true;
+
+      const initialize = async () => {
+        await Promise.all([
+          loadConversation(),
+          loadMessages(true),
+          markNotificationAsRead(),
+        ]);
+      };
+
+      if (isActive) {
+        initialize();
+      }
+
+      return () => {
+        isActive = false;
+      };
     }, [
       loadConversation,
       loadMessages,
@@ -340,10 +393,11 @@ export default function ConversationDetailScreen({
   // ACTUALISATION MANUELLE
   // ============================================================
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
+
     loadMessages(false);
-  };
+  }, [loadMessages]);
 
   // ============================================================
   // DÉFILEMENT AUTOMATIQUE
@@ -374,6 +428,14 @@ export default function ConversationDetailScreen({
       Alert.alert(
         "Erreur",
         "Impossible d'identifier cette conversation."
+      );
+      return;
+    }
+
+    if (!conversation) {
+      Alert.alert(
+        "Erreur",
+        "Les informations de la conversation ne sont pas disponibles."
       );
       return;
     }
@@ -413,6 +475,10 @@ export default function ConversationDetailScreen({
 
       // Synchronisation avec la réponse réelle du serveur.
       await loadMessages(false);
+
+      // Actualisation du statut de la conversation.
+      await loadConversation();
+
     } catch (error) {
       console.error(
         "Erreur envoi message :",
@@ -454,13 +520,15 @@ export default function ConversationDetailScreen({
               : "bg-white border border-[#E5EAF1] rounded-bl-sm"
           }`}
         >
-          <Text
-            className={`text-[15px] leading-6 ${
-              mine ? "text-white" : "text-[#172B4D]"
-            }`}
-          >
-            {item.content || ""}
-          </Text>
+          {!!item.content && (
+            <Text
+              className={`text-[15px] leading-6 ${
+                mine ? "text-white" : "text-[#172B4D]"
+              }`}
+            >
+              {item.content}
+            </Text>
+          )}
 
           {item.file && (
             <Text
@@ -523,14 +591,18 @@ export default function ConversationDetailScreen({
 
   return (
     <View className="flex-1 bg-[#F5F7FB]">
+
       <StatusBar
         backgroundColor={COLORS.primary}
         barStyle="light-content"
       />
 
       {/* HEADER */}
+
       <View className="bg-[#173B70] px-4 pt-12 pb-5">
+
         <View className="flex-row items-center">
+
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             className="w-10 h-10 rounded-full bg-white/15 items-center justify-center mr-3"
@@ -542,6 +614,7 @@ export default function ConversationDetailScreen({
           </TouchableOpacity>
 
           <View className="flex-1">
+
             <Text
               className="text-white font-bold text-base"
               numberOfLines={1}
@@ -552,6 +625,7 @@ export default function ConversationDetailScreen({
             <Text className="text-blue-100 text-xs mt-1">
               {getResponsibleName(conversation)}
             </Text>
+
           </View>
 
           <View className="w-10 h-10 rounded-full bg-white/15 items-center justify-center">
@@ -560,10 +634,13 @@ export default function ConversationDetailScreen({
               color="white"
             />
           </View>
+
         </View>
 
         <View className="mt-4 pt-3 border-t border-white/20 flex-row justify-between items-center">
+
           <View className="flex-1 mr-3">
+
             <Text className="text-blue-100 text-[11px]">
               CONCERNANT L'ÉLÈVE
             </Text>
@@ -571,9 +648,11 @@ export default function ConversationDetailScreen({
             <Text className="text-white font-semibold text-sm mt-1">
               {getStudentName(conversation)}
             </Text>
+
           </View>
 
           <View className="items-end">
+
             <Text className="text-blue-100 text-[11px]">
               STATUT
             </Text>
@@ -582,11 +661,15 @@ export default function ConversationDetailScreen({
               {STATUS_LABELS[conversation?.status] ||
                 "En cours de chargement"}
             </Text>
+
           </View>
+
         </View>
+
       </View>
 
       {/* HISTORIQUE */}
+
       <KeyboardAvoidingView
         className="flex-1"
         behavior={
@@ -596,8 +679,11 @@ export default function ConversationDetailScreen({
           Platform.OS === "ios" ? 10 : 0
         }
       >
+
         {loading ? (
+
           <View className="flex-1 justify-center items-center">
+
             <ActivityIndicator
               size="large"
               color={COLORS.primary}
@@ -606,8 +692,11 @@ export default function ConversationDetailScreen({
             <Text className="text-slate-500 text-sm mt-3">
               Chargement des messages...
             </Text>
+
           </View>
+
         ) : (
+
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -635,12 +724,17 @@ export default function ConversationDetailScreen({
             }}
             keyboardShouldPersistTaps="handled"
           />
+
         )}
 
         {/* CONVERSATION FERMÉE */}
+
         {isClosed ? (
+
           <View className="bg-white border-t border-[#E5EAF1] px-5 py-4">
+
             <View className="flex-row items-center justify-center">
+
               <Clock
                 size={17}
                 color={COLORS.muted}
@@ -653,13 +747,21 @@ export default function ConversationDetailScreen({
                   : "clôturée"}.
                 {" "}L'envoi de messages est désactivé.
               </Text>
+
             </View>
+
           </View>
+
         ) : (
+
           /* ZONE DE SAISIE */
+
           <View className="bg-white border-t border-[#E5EAF1] px-3 py-3">
+
             <View className="flex-row items-end">
+
               <View className="flex-1 bg-[#F5F7FB] rounded-2xl border border-[#E5EAF1] px-4 py-2 mr-2">
+
                 <TextInput
                   value={messageText}
                   onChangeText={setMessageText}
@@ -667,42 +769,58 @@ export default function ConversationDetailScreen({
                   placeholderTextColor="#94A3B8"
                   multiline
                   maxLength={5000}
-                  editable={!sending}
+                  editable={!sending && !!conversation}
                   className="text-[#172B4D] text-sm max-h-28 min-h-10"
                   style={{
                     textAlignVertical: "center",
                   }}
                 />
+
               </View>
 
               <TouchableOpacity
                 onPress={handleSendMessage}
                 disabled={
-                  sending || !messageText.trim()
+                  sending ||
+                  !messageText.trim() ||
+                  !conversation
                 }
                 className={`w-12 h-12 rounded-full items-center justify-center ${
-                  sending || !messageText.trim()
+                  sending ||
+                  !messageText.trim() ||
+                  !conversation
                     ? "bg-slate-300"
                     : "bg-[#173B70]"
                 }`}
               >
+
                 {sending ? (
+
                   <ActivityIndicator color="white" />
+
                 ) : (
+
                   <Send
                     size={20}
                     color="white"
                   />
+
                 )}
+
               </TouchableOpacity>
+
             </View>
 
             <Text className="text-[10px] text-slate-400 mt-2 ml-2">
               Votre message sera transmis au responsable scolaire.
             </Text>
+
           </View>
+
         )}
+
       </KeyboardAvoidingView>
+
     </View>
   );
 }

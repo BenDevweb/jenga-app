@@ -5,6 +5,9 @@ import websocketService from "./websocketService";
 import expoPushService from "./expoPushService";
 
 const ACCESS_TOKEN_KEY = "access_token";
+
+console.log(ACCESS_TOKEN_KEY)
+
 const REFRESH_TOKEN_KEY = "refresh_token";
 
 const authService = {
