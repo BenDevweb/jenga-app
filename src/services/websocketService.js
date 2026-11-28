@@ -1,4 +1,5 @@
 
+
 import * as SecureStore from "expo-secure-store";
 
 const ACCESS_TOKEN_KEY = "access_token";
@@ -44,7 +45,7 @@ function notifyNotification(data) {
 }
 
 // ==========================================================
-// GESTION DES TIMERS
+// TIMERS
 // ==========================================================
 
 function clearReconnectTimer() {
@@ -55,7 +56,7 @@ function clearReconnectTimer() {
 }
 
 // ==========================================================
-// FERMETURE D'UNE CONNEXION
+// FERMETURE DU SOCKET
 // ==========================================================
 
 function closeCurrentSocket(reason = "Reconnexion") {
@@ -71,12 +72,21 @@ function closeCurrentSocket(reason = "Reconnexion") {
   currentSocket.onerror = null;
   currentSocket.onclose = null;
 
-  if (
-    currentSocket.readyState === WebSocket.OPEN ||
-    currentSocket.readyState === WebSocket.CONNECTING
-  ) {
-    currentSocket.close(1000, reason);
+  try {
+    if (
+      currentSocket.readyState === WebSocket.OPEN ||
+      currentSocket.readyState === WebSocket.CONNECTING
+    ) {
+      currentSocket.close(1000, reason);
+    }
+  } catch (error) {
+    console.warn(
+      "Erreur lors de la fermeture du WebSocket :",
+      error.message
+    );
   }
+
+  notifyStatus(false);
 }
 
 // ==========================================================
@@ -132,6 +142,7 @@ const websocketService = {
   // ========================================================
 
   async connect() {
+
     // Une connexion est déjà ouverte ou en cours.
     if (
       socket &&
@@ -161,16 +172,18 @@ const websocketService = {
     const generation = ++connectionGeneration;
 
     const promise = (async () => {
+
       if (!API_BASE_URL) {
         throw new Error(
           "EXPO_PUBLIC_API_URL n'est pas configurée."
         );
       }
 
+      // Récupérer le JWT.
       const accessToken =
         await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
 
-      // Vérifier que cette opération est toujours valide.
+      // Vérifier que l'opération est toujours valide.
       if (
         generation !== connectionGeneration ||
         !connectionEnabled
@@ -179,12 +192,12 @@ const websocketService = {
       }
 
       if (!accessToken) {
-        // Aucun token : ne pas maintenir un état de connexion
-        // artificiellement actif.
-        connectionEnabled = false;
-        shouldReconnect = false;
-
-        throw new Error("Aucun access token disponible.");
+        // Ne pas créer de connexion sans authentification.
+        // On ne désactive pas le service : un nouvel appel
+        // à connect() après le login pourra fonctionner.
+        throw new Error(
+          "Aucun access token disponible. Connexion reportée."
+        );
       }
 
       const apiUrl = new URL(API_BASE_URL);
@@ -210,6 +223,7 @@ const websocketService = {
       // ------------------------------------------------------
 
       newSocket.onopen = () => {
+
         if (
           socket !== newSocket ||
           generation !== connectionGeneration
@@ -225,10 +239,11 @@ const websocketService = {
       };
 
       // ------------------------------------------------------
-      // RÉCEPTION DES MESSAGES
+      // RÉCEPTION DES ÉVÉNEMENTS
       // ------------------------------------------------------
 
       newSocket.onmessage = (event) => {
+
         if (
           socket !== newSocket ||
           generation !== connectionGeneration
@@ -239,7 +254,13 @@ const websocketService = {
         try {
           const data = JSON.parse(event.data);
 
+          console.log(
+            "Événement WebSocket reçu :",
+            data.category || data.notification_type || data.type
+          );
+
           notifyNotification(data);
+
         } catch (error) {
           console.error(
             "Message WebSocket JSON invalide :",
@@ -253,6 +274,7 @@ const websocketService = {
       // ------------------------------------------------------
 
       newSocket.onerror = (error) => {
+
         if (
           socket !== newSocket ||
           generation !== connectionGeneration
@@ -268,11 +290,12 @@ const websocketService = {
       // ------------------------------------------------------
 
       newSocket.onclose = (event) => {
+
         if (socket === newSocket) {
           socket = null;
         }
 
-        // Ignorer les événements des anciennes connexions.
+        // Ignorer les anciennes connexions.
         if (generation !== connectionGeneration) {
           return;
         }
@@ -289,21 +312,26 @@ const websocketService = {
           return;
         }
 
-        // JWT invalide ou accès refusé par le serveur.
-        // Le renouvellement HTTP pourra réactiver la connexion.
+        // Codes personnalisés d'authentification refusée.
         if (
           event.code === 4401 ||
           event.code === 4403
         ) {
+          console.warn(
+            "WebSocket : authentification refusée. " +
+            "Un renouvellement du JWT est nécessaire."
+          );
+
           shouldReconnect = false;
           return;
         }
 
+        // Autres fermetures : reconnexion progressive.
         scheduleReconnect();
       };
 
-      // Attention : cette opération retourne le socket
-      // dès sa création, pas après son événement onopen.
+      // Le socket est retourné dès sa création.
+      // La connexion effective est confirmée par onopen.
       return newSocket;
     })();
 
@@ -311,20 +339,22 @@ const websocketService = {
 
     try {
       return await promise;
+
     } catch (error) {
-      // Une erreur de construction ou de configuration
-      // peut nécessiter une nouvelle tentative.
+
       if (
         generation === connectionGeneration &&
         connectionEnabled &&
         shouldReconnect &&
-        error.message !== "Aucun access token disponible."
+        !error.message.includes("Aucun access token disponible")
       ) {
         scheduleReconnect();
       }
 
       throw error;
+
     } finally {
+
       if (connectionPromise === promise) {
         connectionPromise = null;
       }
@@ -332,20 +362,19 @@ const websocketService = {
   },
 
   // ========================================================
-  // RECONNEXION APRÈS RENOUVELLEMENT JWT
+  // RENOUVELLEMENT JWT
   // ========================================================
 
   async refreshConnection() {
-    // Ne jamais reconnecter après un logout volontaire.
-    if (!connectionEnabled) {
-      return null;
-    }
 
     console.log(
       "WebSocket : renouvellement de la connexion JWT."
     );
 
+    // Réactiver explicitement le service.
+    connectionEnabled = true;
     shouldReconnect = true;
+
     reconnectAttempts = 0;
 
     clearReconnectTimer();
@@ -354,23 +383,26 @@ const websocketService = {
     connectionGeneration += 1;
     connectionPromise = null;
 
-    // Fermer l'ancien socket.
+    // Fermer l'ancienne connexion.
     closeCurrentSocket("Renouvellement du JWT");
 
-    // Ouvrir une nouvelle connexion avec le nouveau JWT.
+    // Recréer une connexion avec le JWT actuellement
+    // enregistré dans SecureStore.
     return websocketService.connect();
   },
 
   // ========================================================
-  // DÉCONNEXION
+  // DÉCONNEXION UTILISATEUR
   // ========================================================
 
   disconnect() {
+
     connectionEnabled = false;
     shouldReconnect = false;
 
     // Invalider les opérations précédentes.
     connectionGeneration += 1;
+
     connectionPromise = null;
 
     clearReconnectTimer();
@@ -403,10 +435,11 @@ const websocketService = {
   },
 
   // ========================================================
-  // LISTENERS NOTIFICATIONS
+  // ABONNEMENT AUX NOTIFICATIONS
   // ========================================================
 
   addNotificationListener(listener) {
+
     notificationListeners.add(listener);
 
     return () => {
@@ -415,11 +448,22 @@ const websocketService = {
   },
 
   // ========================================================
-  // LISTENERS ÉTAT
+  // ABONNEMENT À L'ÉTAT DE CONNEXION
   // ========================================================
 
   addStatusListener(listener) {
+
     statusListeners.add(listener);
+
+    // Fournir immédiatement l'état actuel.
+    try {
+      listener(websocketService.isConnected());
+    } catch (error) {
+      console.error(
+        "Erreur initialisation listener WebSocket :",
+        error
+      );
+    }
 
     return () => {
       statusListeners.delete(listener);

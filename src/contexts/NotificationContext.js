@@ -1,6 +1,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -18,33 +19,46 @@ export function NotificationProvider({ children }) {
 
   const [lastEvent, setLastEvent] = useState(null);
 
+  // Connexion explicite après login ou renouvellement du JWT.
+  const refreshConnection = useCallback(async () => {
+    try {
+      await websocketService.refreshConnection();
+    } catch (error) {
+      console.log(
+        "WebSocket : actualisation de la connexion impossible :",
+        error.message
+      );
+    }
+  }, []);
+
   useEffect(() => {
-    // Écouter les événements reçus par la connexion globale.
     const unsubscribeNotification =
       websocketService.addNotificationListener((data) => {
+        if (!data || typeof data !== "object") return;
+
+        console.log("Événement WebSocket reçu :", data);
         setLastEvent(data);
       });
 
-    // Suivre l'état de la connexion.
     const unsubscribeStatus =
       websocketService.addStatusListener(setConnected);
 
-    // Restaurer la connexion si un token existe déjà.
+    // Tentative initiale : l'absence de token ne doit pas
+    // empêcher une connexion ultérieure après authentification.
     websocketService.connect().catch((error) => {
       console.log(
-        "WebSocket : connexion initiale indisponible :",
+        "WebSocket : connexion initiale reportée :",
         error.message
       );
     });
 
-    // Reconnecter lorsque l'application revient au premier plan.
     const appStateSubscription = AppState.addEventListener(
       "change",
       (nextAppState) => {
         if (nextAppState === "active") {
           websocketService.connect().catch((error) => {
             console.log(
-              "WebSocket : reconnexion impossible :",
+              "WebSocket : reprise impossible :",
               error.message
             );
           });
@@ -56,16 +70,20 @@ export function NotificationProvider({ children }) {
       unsubscribeNotification();
       unsubscribeStatus();
       appStateSubscription.remove();
+
+      // Ne pas appeler disconnect() ici :
+      // le provider peut être démonté/remonté par la navigation.
     };
   }, []);
 
+  const value = {
+    connected,
+    lastEvent,
+    refreshConnection,
+  };
+
   return (
-    <NotificationContext.Provider
-      value={{
-        connected,
-        lastEvent,
-      }}
-    >
+    <NotificationContext.Provider value={value}>
       {children}
     </NotificationContext.Provider>
   );

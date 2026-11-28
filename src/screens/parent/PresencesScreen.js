@@ -2,6 +2,7 @@
 import React, {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -17,6 +18,7 @@ import {
 
 import {
   useFocusEffect,
+  useIsFocused,
 } from "@react-navigation/native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,6 +35,7 @@ import {
 } from "lucide-react-native";
 
 import parentService from "../../services/parentService";
+import { useNotifications } from "../../contexts/NotificationContext";
 
 const PRIMARY = "#173B70";
 const GREEN = "#16A36A";
@@ -63,7 +66,6 @@ const getClassName = (child) => {
   );
 };
 
-// Récupération du résumé sans se bloquer sur un objet vide.
 const getAttendanceSummary = (child) => {
   const summary = child?.attendance_summary;
   const attendance = child?.attendance;
@@ -164,10 +166,6 @@ const getStatusInfo = (item) => {
   }
 };
 
-// --------------------------------------------------
-// EXTRACTION DE L'HISTORIQUE
-// --------------------------------------------------
-
 const extractAttendances = (response) => {
   if (Array.isArray(response)) {
     return response;
@@ -183,6 +181,14 @@ const extractAttendances = (response) => {
 
   return [];
 };
+
+const getNotificationCategory = (event) =>
+  String(
+    event?.category ||
+    event?.notification_type ||
+    event?.type_category ||
+    ""
+  ).toUpperCase();
 
 // --------------------------------------------------
 // STATISTIC CARD
@@ -226,7 +232,11 @@ function StatCard({
 // ATTENDANCE HISTORY ITEM
 // --------------------------------------------------
 
-function AttendanceItem({ item, onJustify }) {
+function AttendanceItem({
+  item,
+  onJustify,
+  highlighted,
+}) {
   const status = getStatusInfo(item);
   const StatusIcon = status.icon;
 
@@ -238,7 +248,21 @@ function AttendanceItem({ item, onJustify }) {
     ["none", "rejected"].includes(justificationStatus);
 
   return (
-    <View className="mb-3 rounded-2xl border border-slate-100 bg-white p-4">
+    <View
+      className={`mb-3 rounded-2xl border bg-white p-4 ${
+        highlighted
+          ? "border-2 border-[#F4B942]"
+          : "border-slate-100"
+      }`}
+    >
+      {highlighted && (
+        <View className="mb-3 self-start rounded-full bg-amber-100 px-3 py-1">
+          <Text className="text-xs font-extrabold text-amber-800">
+            Absence signalée
+          </Text>
+        </View>
+      )}
+
       <View className="flex-row items-center">
         <View className="mr-3 h-11 w-11 items-center justify-center rounded-xl bg-slate-50">
           <CalendarDays size={21} color={PRIMARY} />
@@ -339,7 +363,13 @@ function AttendanceItem({ item, onJustify }) {
 // MAIN SCREEN
 // --------------------------------------------------
 
-export default function PresencesScreen({ navigation, route }) {
+export default function PresencesScreen({
+  navigation,
+  route,
+}) {
+  const { lastEvent } = useNotifications();
+  const isFocused = useIsFocused();
+
   const [children, setChildren] = useState([]);
 
   const [selectedChild, setSelectedChild] = useState(
@@ -354,6 +384,16 @@ export default function PresencesScreen({ navigation, route }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
+  const [highlightedAttendanceId, setHighlightedAttendanceId] =
+    useState(null);
+
+  // Évite de retraiter le même événement WebSocket.
+  const processedEventsRef = useRef(new Set());
+
+  // Évite qu'un ancien chargement écrase les données
+  // d'un chargement plus récent.
+  const historyRequestRef = useRef(0);
+
   // ------------------------------------------------
   // LOAD COMPLETE ATTENDANCE HISTORY
   // ------------------------------------------------
@@ -362,8 +402,10 @@ export default function PresencesScreen({ navigation, route }) {
     async (studentId) => {
       if (!studentId) {
         setAttendanceHistory([]);
-        return;
+        return [];
       }
+
+      const requestId = ++historyRequestRef.current;
 
       try {
         setHistoryLoading(true);
@@ -384,29 +426,39 @@ export default function PresencesScreen({ navigation, route }) {
           );
         });
 
-        setAttendanceHistory(history);
+        if (requestId === historyRequestRef.current) {
+          setAttendanceHistory(history);
+        }
+
+        return history;
       } catch (err) {
         console.error(
           "Erreur chargement historique :",
           err.response?.data || err.message
         );
 
-        setHistoryError(
-          err.response?.data?.detail ||
-          err.message ||
-          "Impossible de récupérer l'historique."
-        );
+        if (requestId === historyRequestRef.current) {
+          setHistoryError(
+            err.response?.data?.detail ||
+            err.message ||
+            "Impossible de récupérer l'historique."
+          );
 
-        setAttendanceHistory([]);
+          setAttendanceHistory([]);
+        }
+
+        return [];
       } finally {
-        setHistoryLoading(false);
+        if (requestId === historyRequestRef.current) {
+          setHistoryLoading(false);
+        }
       }
     },
     []
   );
 
   // ------------------------------------------------
-  // SEARCH ATTENDANCE FOR NOTIFICATION NAVIGATION
+  // SEARCH ATTENDANCE FOR NOTIFICATION
   // ------------------------------------------------
 
   const findAttendanceForChild = useCallback(
@@ -446,163 +498,147 @@ export default function PresencesScreen({ navigation, route }) {
   // LOAD DASHBOARD
   // ------------------------------------------------
 
-  const loadData = useCallback(async () => {
-    try {
-      setError("");
+  const loadData = useCallback(
+    async (notificationAttendanceId = null) => {
+      try {
+        setError("");
 
-      const response = await parentService.getDashboard();
+        const response = await parentService.getDashboard();
 
-      const receivedChildren = Array.isArray(response.children)
-        ? response.children
-        : [];
+        const receivedChildren = Array.isArray(response?.children)
+          ? response.children
+          : [];
 
-      setChildren(receivedChildren);
+        setChildren(receivedChildren);
 
-      const requestedChild = route?.params?.child;
+        const requestedChild = route?.params?.child;
 
-      const requestedMatch = requestedChild
-        ? receivedChildren.find(
-            (child) =>
-              String(child.id) === String(requestedChild.id)
-          )
-        : null;
+        const requestedMatch = requestedChild
+          ? receivedChildren.find(
+              (child) =>
+                String(child.id) === String(requestedChild.id)
+            )
+          : null;
 
-      const selectedMatch = selectedChild
-        ? receivedChildren.find(
-            (child) =>
-              String(child.id) === String(selectedChild.id)
-          )
-        : null;
+        const selectedMatch = selectedChild
+          ? receivedChildren.find(
+              (child) =>
+                String(child.id) === String(selectedChild.id)
+            )
+          : null;
 
-      const childToSelect =
-        requestedMatch ||
-        selectedMatch ||
-        receivedChildren[0] ||
-        null;
+        let childToSelect =
+          requestedMatch ||
+          selectedMatch ||
+          receivedChildren[0] ||
+          null;
 
-      setSelectedChild(childToSelect);
+        // --------------------------------------------
+        // NOTIFICATION D'ABSENCE
+        // --------------------------------------------
 
-      // Récupération de l'historique de l'enfant sélectionné.
-      if (childToSelect) {
-        await loadChildAttendanceHistory(childToSelect.id);
-      } else {
-        setAttendanceHistory([]);
-      }
+        const attendanceId =
+          notificationAttendanceId ||
+          route?.params?.attendanceId ||
+          null;
 
-      // ------------------------------------------------
-      // NOTIFICATION D'ABSENCE
-      // ------------------------------------------------
+        if (attendanceId) {
+          let match = null;
 
-      const attendanceId = route?.params?.attendanceId;
+          for (const child of receivedChildren) {
+            try {
+              const attendance =
+                await findAttendanceForChild(
+                  child,
+                  attendanceId
+                );
 
-      const shouldOpenJustification =
-        route?.params?.openJustification === true;
-
-      if (attendanceId && shouldOpenJustification) {
-        let match = null;
-
-        for (const child of receivedChildren) {
-          try {
-            const attendance =
-              await findAttendanceForChild(
-                child,
-                attendanceId
-              );
-
-            if (attendance) {
-              match = {
-                attendance,
-                child,
-              };
-
-              break;
-            }
-          } catch (searchError) {
-            console.error(
-              `Erreur de recherche du pointage pour l'élève ${child.id}:`,
-              searchError
-            );
-          }
-        }
-
-        navigation.setParams({
-          attendanceId: undefined,
-          notificationId: undefined,
-          openJustification: undefined,
-        });
-
-        if (!match) {
-          Alert.alert(
-            "Absence introuvable",
-            "Le pointage demandé est introuvable dans l'historique de vos enfants."
-          );
-        } else {
-          const { attendance, child } = match;
-
-          setSelectedChild(child);
-
-          await loadChildAttendanceHistory(child.id);
-
-          if (attendance.status !== "absent") {
-            Alert.alert(
-              "Pointage indisponible",
-              "Ce pointage ne correspond pas à une absence."
-            );
-          } else {
-            const justificationStatus =
-              attendance.justification_status || "none";
-
-            if (
-              !["none", "rejected"].includes(
-                justificationStatus
-              )
-            ) {
-              Alert.alert(
-                "Justification indisponible",
-                justificationStatus === "pending"
-                  ? "Une justification est déjà en attente d'examen."
-                  : "Cette absence a déjà été justifiée par l'établissement."
-              );
-            } else {
-              navigation.navigate(
-                "AttendanceJustification",
-                {
+              if (attendance) {
+                match = {
                   attendance,
                   child,
-                  notificationId:
-                    route?.params?.notificationId || null,
-                }
+                };
+
+                break;
+              }
+            } catch (searchError) {
+              console.error(
+                `Erreur de recherche du pointage pour l'élève ${child.id}:`,
+                searchError
               );
             }
           }
-        }
-      }
-    } catch (err) {
-      console.log("========== ERREUR PRESENCES ==========");
-      console.log("Message :", err.message);
-      console.log("Status :", err.response?.status);
-      console.log("Réponse :", err.response?.data);
 
-      setError(
-        err.response?.data?.detail ||
-        err.response?.data?.error ||
-        err.message ||
-        "Impossible de récupérer les statistiques."
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [
-    route?.params?.child?.id,
-    route?.params?.attendanceId,
-    route?.params?.openJustification,
-    route?.params?.notificationId,
-    selectedChild?.id,
-    navigation,
-    loadChildAttendanceHistory,
-    findAttendanceForChild,
-  ]);
+          // Nettoyer uniquement les paramètres
+          // de navigation liés à cette notification.
+          if (route?.params?.attendanceId) {
+            navigation.setParams({
+              attendanceId: undefined,
+              notificationId: undefined,
+              openJustification: undefined,
+            });
+          }
+
+          if (!match) {
+            console.warn(
+              "Pointage introuvable pour la notification :",
+              attendanceId
+            );
+
+            // Ne pas afficher une alerte pour un événement
+            // WebSocket : l'historique REST peut être momentanément
+            // en cours de synchronisation.
+            if (!notificationAttendanceId) {
+              Alert.alert(
+                "Absence introuvable",
+                "Le pointage demandé est introuvable dans l'historique de vos enfants."
+              );
+            }
+          } else {
+            childToSelect = match.child;
+
+            setHighlightedAttendanceId(
+              String(match.attendance.id)
+            );
+          }
+        }
+
+        setSelectedChild(childToSelect);
+
+        if (childToSelect) {
+          await loadChildAttendanceHistory(
+            childToSelect.id
+          );
+        } else {
+          setAttendanceHistory([]);
+          setHighlightedAttendanceId(null);
+        }
+      } catch (err) {
+        console.log("========== ERREUR PRESENCES ==========");
+        console.log("Message :", err.message);
+        console.log("Status :", err.response?.status);
+        console.log("Réponse :", err.response?.data);
+
+        setError(
+          err.response?.data?.detail ||
+          err.response?.data?.error ||
+          err.message ||
+          "Impossible de récupérer les statistiques."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [
+      route?.params?.child?.id,
+      route?.params?.attendanceId,
+      selectedChild?.id,
+      navigation,
+      loadChildAttendanceHistory,
+      findAttendanceForChild,
+    ]
+  );
 
   // ------------------------------------------------
   // REFRESH WHEN SCREEN GETS FOCUS
@@ -615,6 +651,61 @@ export default function PresencesScreen({ navigation, route }) {
   );
 
   // ------------------------------------------------
+  // LISTEN TO REAL-TIME ABSENCE NOTIFICATIONS
+  // ------------------------------------------------
+
+  useEffect(() => {
+    if (!isFocused || !lastEvent) {
+      return;
+    }
+
+    const category = getNotificationCategory(lastEvent);
+
+    if (category !== "ABSENCE") {
+      return;
+    }
+
+    const attendanceId =
+      lastEvent.attendance_id ||
+      lastEvent.target_id ||
+      null;
+
+    if (!attendanceId) {
+      console.warn(
+        "Notification ABSENCE reçue sans attendance_id ni target_id :",
+        lastEvent
+      );
+      return;
+    }
+
+    const eventKey = String(
+      lastEvent.notification_id ||
+      `${attendanceId}-${lastEvent.timestamp || lastEvent.created_at || ""}`
+    );
+
+    if (processedEventsRef.current.has(eventKey)) {
+      return;
+    }
+
+    processedEventsRef.current.add(eventKey);
+
+    // Limiter la mémoire utilisée par le Set.
+    if (processedEventsRef.current.size > 100) {
+      const firstKey =
+        processedEventsRef.current.values().next().value;
+
+      processedEventsRef.current.delete(firstKey);
+    }
+
+    console.log(
+      "Notification d'absence reçue :",
+      attendanceId
+    );
+
+    loadData(attendanceId);
+  }, [lastEvent, isFocused, loadData]);
+
+  // ------------------------------------------------
   // SELECT CHILD
   // ------------------------------------------------
 
@@ -625,6 +716,7 @@ export default function PresencesScreen({ navigation, route }) {
       }
 
       setSelectedChild(child);
+      setHighlightedAttendanceId(null);
       setAttendanceHistory([]);
 
       await loadChildAttendanceHistory(child.id);
@@ -742,7 +834,7 @@ export default function PresencesScreen({ navigation, route }) {
         </Text>
 
         <Pressable
-          onPress={loadData}
+          onPress={() => loadData()}
           className="mt-5 rounded-xl bg-[#173B70] px-6 py-3"
         >
           <Text className="font-bold text-white">
@@ -1001,6 +1093,11 @@ export default function PresencesScreen({ navigation, route }) {
                     key={item.id || `${item.date}-${index}`}
                     item={item}
                     onJustify={handleJustify}
+                    highlighted={
+                      highlightedAttendanceId !== null &&
+                      String(item.id) ===
+                        String(highlightedAttendanceId)
+                    }
                   />
                 ))
               ) : (

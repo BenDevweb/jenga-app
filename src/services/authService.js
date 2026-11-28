@@ -1,3 +1,4 @@
+
 import api from "./api";
 import * as SecureStore from "expo-secure-store";
 
@@ -5,9 +6,6 @@ import websocketService from "./websocketService";
 import expoPushService from "./expoPushService";
 
 const ACCESS_TOKEN_KEY = "access_token";
-
-console.log(ACCESS_TOKEN_KEY)
-
 const REFRESH_TOKEN_KEY = "refresh_token";
 
 const authService = {
@@ -21,6 +19,7 @@ const authService = {
       password,
     });
 
+    // Ton API retourne bien access et refresh.
     const { access, refresh } = response.data || {};
 
     if (!access || !refresh) {
@@ -48,12 +47,12 @@ const authService = {
       );
     }
 
-    // 3. Démarrer le WebSocket.
+    // 3. Reconnecter le WebSocket avec le nouveau JWT.
     try {
-      await websocketService.connect();
+      await websocketService.refreshConnection();
 
       console.log(
-        "Initialisation WebSocket après authentification."
+        "WebSocket : reconnexion demandée après authentification."
       );
     } catch (error) {
       console.warn(
@@ -100,7 +99,6 @@ const authService = {
         SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
       ]);
 
-      // Aucun JWT disponible.
       if (!accessToken && !refreshToken) {
         return {
           success: false,
@@ -110,15 +108,12 @@ const authService = {
         };
       }
 
-      // Le refresh interceptor de api.js doit renouveler
-      // automatiquement l'access token si nécessaire.
-
       // 1. Vérifier la session auprès de Django.
       const user = await authService.getMe();
 
-      // 2. Restaurer le WebSocket.
+      // 2. Reconnecter le WebSocket.
       try {
-        await websocketService.connect();
+        await websocketService.refreshConnection();
 
         console.log(
           "WebSocket restauré après récupération de session."
@@ -159,8 +154,6 @@ const authService = {
         error.response?.data || error.message
       );
 
-      // 401 : le JWT est invalide ou la session a expiré.
-      // On peut alors supprimer les tokens locaux.
       if (status === 401) {
         await authService.clearTokens();
         websocketService.disconnect();
@@ -169,12 +162,11 @@ const authService = {
           success: false,
           authenticated: false,
           user: null,
-          message: "Votre session a expiré. Veuillez vous reconnecter.",
+          message:
+            "Votre session a expiré. Veuillez vous reconnecter.",
         };
       }
 
-      // 403 : utilisateur authentifié, mais accès refusé.
-      // Ne surtout pas supprimer les JWT.
       if (status === 403) {
         return {
           success: false,
@@ -186,14 +178,13 @@ const authService = {
         };
       }
 
-      // Erreur réseau, serveur indisponible ou autre erreur.
-      // On conserve les JWT pour permettre une nouvelle tentative.
       return {
         success: false,
         authenticated: false,
         user: null,
         networkError: true,
-        message: "Impossible de vérifier la session. Réessayez.",
+        message:
+          "Impossible de vérifier la session. Réessayez.",
       };
     }
   },
@@ -271,7 +262,6 @@ const authService = {
 
   async getMe() {
     const response = await api.get("/auth/me/");
-
     return response.data;
   },
 

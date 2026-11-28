@@ -10,7 +10,7 @@ import websocketService from "./websocketService";
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
 
 const ACCESS_TOKEN_KEY = "access_token";
-console.log("Access token:", ACCESS_TOKEN_KEY)
+
 
 const REFRESH_TOKEN_KEY = "refresh_token";
 
@@ -56,7 +56,11 @@ let refreshPromise = null;
 // ============================================================
 
 const isPublicRequest = (url = "") => {
-  return PUBLIC_ROUTES.some((route) => url.includes(route));
+  const normalizedUrl = url.split("?")[0];
+
+  return PUBLIC_ROUTES.some((route) => {
+    return normalizedUrl.endsWith(route);
+  });
 };
 
 const isRefreshRequest = (url = "") => {

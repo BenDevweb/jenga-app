@@ -1,5 +1,11 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
 import {
   View,
   Text,
@@ -11,6 +17,7 @@ import {
   RefreshControl,
   SafeAreaView,
 } from "react-native";
+
 import {
   Megaphone,
   Search,
@@ -25,7 +32,8 @@ import {
   X,
 } from "lucide-react-native";
 
-import announcementService from "../../services/announcementService";
+import announcementService from "../services/announcementService";
+import { useNotifications } from "../contexts/NotificationContext";
 
 const FILTERS = [
   { key: "all", label: "Toutes" },
@@ -77,7 +85,9 @@ const formatDate = (dateString) => {
 };
 
 const AnnouncementCard = ({ announcement, onPress }) => {
-  const target = TARGET_TYPES[announcement.target_type] || TARGET_TYPES.global;
+  const target =
+    TARGET_TYPES[announcement.target_type] || TARGET_TYPES.global;
+
   const TargetIcon = target.icon;
 
   return (
@@ -87,14 +97,30 @@ const AnnouncementCard = ({ announcement, onPress }) => {
       onPress={onPress}
     >
       <View style={styles.cardTop}>
-        <View style={[styles.typeIcon, { backgroundColor: target.background }]}>
+        <View
+          style={[
+            styles.typeIcon,
+            { backgroundColor: target.background },
+          ]}
+        >
           <Megaphone color={target.color} size={21} />
         </View>
 
         <View style={styles.cardTopContent}>
-          <View style={[styles.typeBadge, { backgroundColor: target.background }]}>
+          <View
+            style={[
+              styles.typeBadge,
+              { backgroundColor: target.background },
+            ]}
+          >
             <TargetIcon size={12} color={target.color} />
-            <Text style={[styles.typeBadgeText, { color: target.color }]}>
+
+            <Text
+              style={[
+                styles.typeBadgeText,
+                { color: target.color },
+              ]}
+            >
               {target.label}
             </Text>
           </View>
@@ -119,6 +145,7 @@ const AnnouncementCard = ({ announcement, onPress }) => {
       <View style={styles.cardFooter}>
         <View style={styles.author}>
           <UserRound size={14} color="#64748B" />
+
           <Text style={styles.authorText} numberOfLines={1}>
             {announcement.created_by_name || "Administration"}
           </Text>
@@ -139,6 +166,10 @@ export default function AnnoncesScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
+  // Écoute des événements WebSocket globaux
+  const { lastEvent } = useNotifications();
+
+  // Chargement des annonces depuis l'API REST
   const loadAnnouncements = useCallback(async (isRefresh = false) => {
     try {
       if (isRefresh) {
@@ -150,7 +181,8 @@ export default function AnnoncesScreen({ navigation }) {
       setError("");
 
       const data = await announcementService.getAnnouncements();
-      setAnnouncements(data);
+
+      setAnnouncements(Array.isArray(data) ? data : []);
     } catch (err) {
       console.log("Erreur chargement annonces :", {
         message: err.message,
@@ -170,6 +202,7 @@ export default function AnnoncesScreen({ navigation }) {
     }
   }, []);
 
+  // Chargement initial et actualisation au retour sur l'écran
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
       loadAnnouncements();
@@ -178,6 +211,27 @@ export default function AnnoncesScreen({ navigation }) {
     return unsubscribe;
   }, [navigation, loadAnnouncements]);
 
+  // Actualisation automatique à la réception d'une nouvelle annonce
+  useEffect(() => {
+    if (!lastEvent) return;
+
+    const category = String(
+      lastEvent.category ||
+      lastEvent.notification_type ||
+      ""
+    ).toUpperCase();
+
+    if (category !== "ANNONCE") return;
+
+    console.log(
+      "Nouvelle annonce reçue par WebSocket :",
+      lastEvent
+    );
+
+    loadAnnouncements();
+  }, [lastEvent, loadAnnouncements]);
+
+  // Filtrage et recherche locale
   const filteredAnnouncements = useMemo(() => {
     let data = [...announcements];
 
@@ -206,6 +260,7 @@ export default function AnnoncesScreen({ navigation }) {
     return data;
   }, [announcements, selectedFilter, search]);
 
+  // Ouverture du détail d'une annonce
   const openDetails = (announcement) => {
     navigation.navigate("AnnouncementDetails", {
       announcementId: announcement.id,
@@ -224,7 +279,10 @@ export default function AnnoncesScreen({ navigation }) {
     return (
       <SafeAreaView style={styles.centered}>
         <ActivityIndicator size="large" color="#176B55" />
-        <Text style={styles.loadingText}>Chargement des annonces...</Text>
+
+        <Text style={styles.loadingText}>
+          Chargement des annonces...
+        </Text>
       </SafeAreaView>
     );
   }
@@ -234,6 +292,7 @@ export default function AnnoncesScreen({ navigation }) {
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>Annonces</Text>
+
           <Text style={styles.headerSubtitle}>
             Les informations et communications de l'école
           </Text>
@@ -293,7 +352,10 @@ export default function AnnoncesScreen({ navigation }) {
       />
 
       <View style={styles.resultsHeader}>
-        <Text style={styles.resultsTitle}>Communications récentes</Text>
+        <Text style={styles.resultsTitle}>
+          Communications récentes
+        </Text>
+
         <Text style={styles.resultsCount}>
           {filteredAnnouncements.length} annonce(s)
         </Text>
@@ -302,6 +364,7 @@ export default function AnnoncesScreen({ navigation }) {
       {error ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.errorText}>{error}</Text>
+
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() => loadAnnouncements()}
@@ -326,9 +389,11 @@ export default function AnnoncesScreen({ navigation }) {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Inbox size={42} color="#A0A8B5" />
+
               <Text style={styles.emptyTitle}>
                 Aucune annonce disponible
               </Text>
+
               <Text style={styles.emptyText}>
                 Les annonces correspondant à ce filtre apparaîtront ici.
               </Text>

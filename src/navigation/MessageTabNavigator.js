@@ -8,10 +8,6 @@ import NewConversationScreen from "../screens/parent/messaging/NewConversationSc
 
 const Stack = createNativeStackNavigator();
 
-console.log("ParentMessagesScreen :", typeof ParentMessagesScreen);
-console.log("ConversationDetailScreen :", typeof ConversationDetailScreen);
-console.log("NewConversationScreen :", typeof NewConversationScreen);
-
 export default function MessageTabNavigator() {
   return (
     <Stack.Navigator
