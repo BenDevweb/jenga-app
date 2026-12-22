@@ -32,8 +32,8 @@ import {
   X,
 } from "lucide-react-native";
 
-import announcementService from "../services/announcementService";
-import { useNotifications } from "../contexts/NotificationContext";
+import announcementService from "../../services/announcementService";
+import { useNotifications } from "../../contexts/NotificationContext";
 
 const FILTERS = [
   { key: "all", label: "Toutes" },
