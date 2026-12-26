@@ -1,5 +1,10 @@
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import {
   View,
@@ -26,6 +31,7 @@ import {
 } from "lucide-react-native";
 
 import conversationService from "../../../services/conversationService";
+import { useNotifications } from "../../../contexts/NotificationContext";
 
 // ======================================================
 // CONSTANTES
@@ -322,6 +328,7 @@ function ConversationCard({ conversation, onPress }) {
 export default function ParentMessagesScreen({ navigation }) {
 
   const [conversations, setConversations] = useState([]);
+  const { lastEvent } = useNotifications();
 
   const [search, setSearch] = useState("");
 
@@ -388,6 +395,18 @@ export default function ParentMessagesScreen({ navigation }) {
 
     }, [loadConversations])
   );
+
+  useEffect(() => {
+    const category = String(
+      lastEvent?.category ||
+      lastEvent?.notification_type ||
+      ""
+    ).toUpperCase();
+
+    if (category === "MESSAGE" || category === "CONVERSATION") {
+      loadConversations(true);
+    }
+  }, [lastEvent, loadConversations]);
 
   // ====================================================
   // RECHERCHE ET TRI

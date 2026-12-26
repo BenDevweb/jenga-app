@@ -33,6 +33,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import messageService from "../../../services/messageService";
 import conversationService from "../../../services/conversationService";
 import notificationService from "../../../services/notificationService";
+import { useNotifications } from "../../../contexts/NotificationContext";
 
 const COLORS = {
   primary: "#173B70",
@@ -222,6 +223,7 @@ export default function ConversationDetailScreen({
   const [messageText, setMessageText] = useState("");
 
   const flatListRef = useRef(null);
+  const { lastEvent } = useNotifications();
 
   const readNotificationIdRef = useRef(null);
 
@@ -358,6 +360,22 @@ export default function ConversationDetailScreen({
     },
     [conversationId]
   );
+
+  useEffect(() => {
+    const category = String(
+      lastEvent?.category ||
+      lastEvent?.notification_type ||
+      ""
+    ).toUpperCase();
+    const eventConversationId = lastEvent?.conversation_id;
+
+    if (
+      (category === "MESSAGE" || category === "CONVERSATION") &&
+      String(eventConversationId) === String(conversationId)
+    ) {
+      loadMessages(false);
+    }
+  }, [conversationId, lastEvent, loadMessages]);
 
   // ============================================================
   // INITIALISATION À CHAQUE OUVERTURE

@@ -528,8 +528,8 @@ export default function PresencesScreen({
           : null;
 
         let childToSelect =
-          requestedMatch ||
           selectedMatch ||
+          requestedMatch ||
           receivedChildren[0] ||
           null;
 

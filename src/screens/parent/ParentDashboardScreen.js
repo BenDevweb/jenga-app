@@ -21,6 +21,9 @@ import {
   GraduationCap,
   ClipboardCheck,
   TrendingUp,
+  CircleCheck,
+  CircleAlert,
+  CircleX,
   MessageCircle,
   Clock3,
   Megaphone,
@@ -30,6 +33,7 @@ import {
 
 import parentService from "../../services/parentService";
 import notificationService from "../../services/notificationService";
+import { useNotifications } from "../../contexts/NotificationContext";
 
 // ======================================================
 // THEME
@@ -196,6 +200,7 @@ export default function ParentDashboardScreen({
   const [unreadCount, setUnreadCount] = useState(0);
 
   const user = route?.params?.user;
+  const { lastEvent } = useNotifications();
 
   // ====================================================
   // NAVIGATION
@@ -255,6 +260,12 @@ export default function ParentDashboardScreen({
       loadUnreadCount();
     }, [loadUnreadCount])
   );
+
+  useEffect(() => {
+    if (lastEvent) {
+      loadUnreadCount();
+    }
+  }, [lastEvent, loadUnreadCount]);
 
   // ====================================================
   // FETCH DASHBOARD
@@ -363,6 +374,71 @@ export default function ParentDashboardScreen({
 
   const present = getSafeNumber(attendance?.present);
   const absent = getSafeNumber(attendance?.absent);
+  const justifiedAbsences = getSafeNumber(
+    attendance?.justified_absences
+  );
+  const unjustifiedAbsences = getSafeNumber(
+    attendance?.unjustified_absences
+  );
+  const pendingJustifications = getSafeNumber(
+    attendance?.pending_justifications ??
+    attendance?.pending_absences
+  );
+  const rejectedJustifications = getSafeNumber(
+    attendance?.rejected_justifications ??
+    attendance?.rejected_absences
+  );
+
+  const attendanceCards = [
+    {
+      label: "Présences",
+      value: present,
+      subtitle: `${attendanceRate}% de présence`,
+      icon: ClipboardCheck,
+      color: "#16A36A",
+      background: "#16A36A15",
+    },
+    {
+      label: "Absences",
+      value: absent,
+      subtitle: "Tout l'historique",
+      icon: TrendingUp,
+      color: "#F59E0B",
+      background: "#F59E0B15",
+    },
+    {
+      label: "Absences justifiées",
+      value: justifiedAbsences,
+      subtitle: "Justifications approuvées",
+      icon: CircleCheck,
+      color: "#16A36A",
+      background: "#16A36A15",
+    },
+    {
+      label: "Absences non justifiées",
+      value: unjustifiedAbsences,
+      subtitle: "Sans justification soumise",
+      icon: CircleAlert,
+      color: "#DC2626",
+      background: "#DC262615",
+    },
+    {
+      label: "En attente",
+      value: pendingJustifications,
+      subtitle: "Justifications à traiter",
+      icon: Clock3,
+      color: "#D97706",
+      background: "#D9770615",
+    },
+    {
+      label: "Justifications refusées",
+      value: rejectedJustifications,
+      subtitle: "Absences non approuvées",
+      icon: CircleX,
+      color: "#DC2626",
+      background: "#DC262615",
+    },
+  ];
 
   const totalChildren =
     dashboard?.children_count ?? children.length;
@@ -634,64 +710,36 @@ export default function ParentDashboardScreen({
             onPress={openAttendances}
           />
 
-          <View className="flex-row gap-3">
+          <View className="flex-row flex-wrap justify-between">
+            {attendanceCards.map((card) => {
+              const Icon = card.icon;
 
-            {/* ATTENDANCE CARD */}
+              return (
+                <View
+                  key={card.label}
+                  className="mb-3 w-[48%] rounded-2xl border border-slate-100 bg-white p-4"
+                >
+                  <View
+                    className="mb-3 h-10 w-10 items-center justify-center rounded-xl"
+                    style={{ backgroundColor: card.background }}
+                  >
+                    <Icon size={21} color={card.color} />
+                  </View>
 
-            <View className="flex-1 rounded-2xl border border-slate-100 bg-white p-4">
+                  <Text className="text-2xl font-extrabold text-[#173B70]">
+                    {selectedChild ? card.value : "—"}
+                  </Text>
 
-              <View
-                className="mb-3 h-10 w-10 items-center justify-center rounded-xl"
-                style={{ backgroundColor: "#16A36A15" }}
-              >
-                <ClipboardCheck
-                  size={21}
-                  color="#16A36A"
-                />
-              </View>
+                  <Text className="mt-1 text-sm font-bold text-slate-700">
+                    {card.label}
+                  </Text>
 
-              <Text className="text-2xl font-extrabold text-[#173B70]">
-                {selectedChild ? `${attendanceRate}%` : "—"}
-              </Text>
-
-              <Text className="mt-1 text-sm font-bold text-slate-700">
-                Présences
-              </Text>
-
-              <Text className="mt-1 text-xs text-slate-400">
-                Période sélectionnée
-              </Text>
-
-            </View>
-
-            {/* ABSENCE CARD */}
-
-            <View className="flex-1 rounded-2xl border border-slate-100 bg-white p-4">
-
-              <View
-                className="mb-3 h-10 w-10 items-center justify-center rounded-xl"
-                style={{ backgroundColor: "#F59E0B15" }}
-              >
-                <TrendingUp
-                  size={21}
-                  color="#F59E0B"
-                />
-              </View>
-
-              <Text className="text-2xl font-extrabold text-[#173B70]">
-                {selectedChild ? absent : "—"}
-              </Text>
-
-              <Text className="mt-1 text-sm font-bold text-slate-700">
-                Absences
-              </Text>
-
-              <Text className="mt-1 text-xs text-slate-400">
-                Jours enregistrés
-              </Text>
-
-            </View>
-
+                  <Text className="mt-1 text-xs text-slate-400">
+                    {selectedChild ? card.subtitle : "Sélectionnez un enfant"}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
         </View>
 

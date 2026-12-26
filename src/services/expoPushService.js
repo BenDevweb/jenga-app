@@ -9,6 +9,7 @@ import * as SecureStore from "expo-secure-store";
 import api from "./api";
 
 const PUSH_TOKEN_KEY = "expo_push_token";
+const PUSH_DEVICE_ID_KEY = "expo_push_device_id";
 
 const expoPushService = {
   // ==========================================================
@@ -79,7 +80,7 @@ const expoPushService = {
       const token = await this.getExpoPushToken();
 
       const response = await api.post(
-        "/expo-tokens/register/",
+        "/push-tokens/register/",
         {
           token,
           platform: Platform.OS,
@@ -101,10 +102,9 @@ const expoPushService = {
         token
       );
 
-      // Supprimer l'ancienne clé qui contenait
-      // incorrectement la clé primaire Django.
-      await SecureStore.deleteItemAsync(
-        "expo_push_device_id"
+      await SecureStore.setItemAsync(
+        PUSH_DEVICE_ID_KEY,
+        String(device.id)
       );
 
       console.log(
@@ -116,7 +116,7 @@ const expoPushService = {
         success: true,
         token,
         device,
-        message: response.data?.detail,
+        message: response.data?.message || response.data?.detail,
       };
 
     } catch (error) {
@@ -152,11 +152,12 @@ const expoPushService = {
   // ==========================================================
 
   async deactivateDevice() {
-    const token = await SecureStore.getItemAsync(
-      PUSH_TOKEN_KEY
-    );
+    const [token, deviceId] = await Promise.all([
+      SecureStore.getItemAsync(PUSH_TOKEN_KEY),
+      SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY),
+    ]);
 
-    if (!token) {
+    if (!token && !deviceId) {
       return {
         success: true,
         message: "Aucun token Push enregistré localement.",
@@ -164,28 +165,33 @@ const expoPushService = {
     }
 
     try {
-      const response = await api.post(
-        "/expo-tokens/deactivate/",
-        {
-          token,
-        }
-      );
+      const response = deviceId
+        ? await api.post(
+            `/push-tokens/${deviceId}/deactivate/`
+          )
+        : await api.post(
+            "/push-tokens/deactivate/",
+            { token }
+          );
 
       // Supprimer le token local uniquement après
       // confirmation de la réponse du serveur.
-      await SecureStore.deleteItemAsync(
-        PUSH_TOKEN_KEY
-      );
+      await Promise.all([
+        SecureStore.deleteItemAsync(PUSH_TOKEN_KEY),
+        SecureStore.deleteItemAsync(PUSH_DEVICE_ID_KEY),
+      ]);
 
       console.log(
         "Appareil Push désactivé :",
-        response.data?.deactivated_count
+        response.data?.device?.id ||
+          response.data?.deactivated_count ||
+          "confirmé"
       );
 
       return {
         success: true,
         data: response.data,
-        message: response.data?.detail,
+        message: response.data?.message || response.data?.detail,
       };
 
     } catch (error) {
